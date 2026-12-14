@@ -871,3 +871,99 @@ body.about-body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   3-Step Onboarding Modal
+   ========================================================================== */
+.onboard-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background-color: rgba(8, 11, 11, 0.78);
+  z-index: 50;
+  animation: fadeIn 180ms var(--ease-out);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.onboard-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 24px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+}
+
+.onboard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.onboard-step-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-copper);
+}
+
+.onboard-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.onboard-dot {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background-color: var(--border-strong);
+  transition: background-color 160ms var(--ease-out), width 160ms var(--ease-out);
+}
+
+.onboard-dot.active {
+  width: 24px;
+  background-color: var(--accent-champagne);
+}
+
+.onboard-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 116px;
+  margin-bottom: 20px;
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--accent-champagne);
+}
+
+.onboard-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.onboard-desc {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  margin-bottom: 24px;
+}
+
+.onboard-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

@@ -284,3 +284,120 @@ if (autoImage) {
     })
     .catch((err) => console.warn('Could not autoload image:', err));
 }
+
+// 3-Step Onboarding Walkthrough
+(function initOnboarding() {
+  const modal = document.getElementById('onboardModal');
+  const stepNum = document.getElementById('onboardStepNum');
+  const dots = document.querySelectorAll('#onboardModal .onboard-dot');
+  const visual = document.getElementById('onboardVisual');
+  const titleEl = document.getElementById('onboardTitle');
+  const descEl = document.getElementById('onboardDesc');
+  const skipBtn = document.getElementById('onboardSkipBtn');
+  const nextBtn = document.getElementById('onboardNextBtn');
+  const guideBtn = document.getElementById('guideBtn');
+
+  if (!modal) return;
+
+  const STEPS = [
+    {
+      num: '01 / 03',
+      title: 'Upload your portrait',
+      desc: 'Drop or select any JPG, PNG, or WEBP photograph. Facial landmarks and edge geometry are analyzed locally in your browser.',
+      cta: 'Next',
+      svg: `<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+        <rect x="3" y="3" width="18" height="18" rx="2" stroke="#C47D53" />
+        <circle cx="8.5" cy="8.5" r="1.5" fill="#E8D5B7" stroke="none" />
+        <path d="m21 15-5-5L5 21" stroke="#E8D5B7" />
+      </svg>`,
+    },
+    {
+      num: '02 / 03',
+      title: 'Refine & rescale geometry',
+      desc: 'Adjust point density (up to 25,000 points), triangle size, face detail, and wireframe palette in real time.',
+      cta: 'Next',
+      svg: `<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+        <polygon points="12,2 21,8 18,20 6,20 3,8" stroke="#C47D53" />
+        <line x1="12" y1="2" x2="12" y2="12" stroke="#E8D5B7" />
+        <line x1="3" y1="8" x2="12" y2="12" stroke="#E8D5B7" />
+        <line x1="21" y1="8" x2="12" y2="12" stroke="#E8D5B7" />
+        <line x1="6" y1="20" x2="12" y2="12" stroke="#C47D53" />
+        <line x1="18" y1="20" x2="12" y2="12" stroke="#C47D53" />
+        <circle cx="12" cy="12" r="1.5" fill="#E8D5B7" stroke="none" />
+      </svg>`,
+    },
+    {
+      num: '03 / 03',
+      title: 'Compare & export high-res PNG',
+      desc: 'Preview original and wireframe side by side, toggle subtle motion, and export crisp artwork up to 3x resolution.',
+      cta: "Let's make one",
+      svg: `<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="#C47D53" />
+        <polyline points="7 10 12 15 17 10" stroke="#E8D5B7" />
+        <line x1="12" y1="15" x2="12" y2="3" stroke="#E8D5B7" />
+      </svg>`,
+    },
+  ];
+
+  let currentStep = 0;
+
+  function renderStep(idx) {
+    const s = STEPS[idx];
+    stepNum.textContent = s.num;
+    titleEl.textContent = s.title;
+    descEl.textContent = s.desc;
+    visual.innerHTML = s.svg;
+    nextBtn.textContent = s.cta;
+    dots.forEach((d, i) => d.classList.toggle('active', i === idx));
+  }
+
+  function openModal() {
+    currentStep = 0;
+    renderStep(currentStep);
+    modal.classList.remove('hidden');
+  }
+
+  function closeModal() {
+    modal.classList.add('hidden');
+    try {
+      localStorage.setItem('humanMeshOnboarded', '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  skipBtn.addEventListener('click', closeModal);
+  nextBtn.addEventListener('click', () => {
+    if (currentStep < STEPS.length - 1) {
+      currentStep++;
+      renderStep(currentStep);
+    } else {
+      closeModal();
+    }
+  });
+
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+      closeModal();
+    }
+  });
+
+  if (guideBtn) {
+    guideBtn.addEventListener('click', openModal);
+  }
+
+  // Show automatically only on first visit (and not during ?image= autoload)
+  let alreadySeen = false;
+  try {
+    alreadySeen = localStorage.getItem('humanMeshOnboarded') === '1';
+  } catch {
+    alreadySeen = false;
+  }
+  if (!autoImage && !alreadySeen) {
+    openModal();
+  }
+})();

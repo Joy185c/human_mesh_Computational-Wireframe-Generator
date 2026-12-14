@@ -41,6 +41,7 @@
         </div>
 
         <a class="btn btn-ghost" href="about.html">About</a>
+        <button class="btn btn-ghost" id="guideBtn" type="button">Guide</button>
 
         <button class="btn btn-secondary" id="replaceBtn" type="button" disabled>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -292,6 +293,32 @@
         </div>
       </aside>
     </main>
+  </div>
+
+  <!-- 3-Step Onboarding Walkthrough Modal -->
+  <div class="onboard-backdrop hidden" id="onboardModal" role="dialog" aria-modal="true" aria-labelledby="onboardTitle">
+    <div class="onboard-card">
+      <div class="onboard-top">
+        <span class="onboard-step-num" id="onboardStepNum">01 / 03</span>
+        <div class="onboard-dots" aria-hidden="true">
+          <span class="onboard-dot active"></span>
+          <span class="onboard-dot"></span>
+          <span class="onboard-dot"></span>
+        </div>
+      </div>
+
+      <div class="onboard-visual" id="onboardVisual" aria-hidden="true"></div>
+
+      <h2 class="onboard-title" id="onboardTitle">Upload a portrait</h2>
+      <p class="onboard-desc" id="onboardDesc">
+        Drop or select any JPG, PNG, or WEBP photograph. Facial landmarks and edge geometry are analyzed locally in your browser.
+      </p>
+
+      <div class="onboard-actions">
+        <button class="btn btn-ghost" id="onboardSkipBtn" type="button">Skip</button>
+        <button class="btn btn-primary" id="onboardNextBtn" type="button">Next</button>
+      </div>
+    </div>
   </div>
 
   <!-- Application Modules -->
