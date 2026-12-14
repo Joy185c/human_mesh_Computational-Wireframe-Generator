@@ -745,3 +745,129 @@ input[type='color'] {
     border-top: 1px solid var(--border-subtle);
   }
 }
+
+/* ==========================================================================
+   About Page
+   ========================================================================== */
+body.about-body {
+  overflow-y: auto;
+}
+
+.about-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.about-main {
+  flex: 1;
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 48px 24px 40px;
+}
+
+.about-intro {
+  margin-bottom: 40px;
+}
+
+.about-intro h2 {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
+
+.about-intro p {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  max-width: 680px;
+}
+
+.about-section {
+  margin-bottom: 36px;
+}
+
+.about-section h3 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+}
+
+.about-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.about-card {
+  padding: 20px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.about-card-wide {
+  padding: 20px;
+}
+
+.about-step {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent-copper);
+  margin-bottom: 8px;
+}
+
+.about-card h4 {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.about-card p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.about-footer {
+  padding: 20px 24px;
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-panel);
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.about-footer strong {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.about-footer .footer-sep {
+  margin: 0 8px;
+  color: var(--text-muted);
+}
+
+.about-footer a {
+  color: var(--accent-champagne);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(232, 213, 183, 0.35);
+  transition: color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+
+.about-footer a:hover {
+  color: #f4e6cf;
+  border-bottom-color: #f4e6cf;
+}
+
+@media (max-width: 680px) {
+  .about-grid {
+    grid-template-columns: 1fr;
+  }
+}

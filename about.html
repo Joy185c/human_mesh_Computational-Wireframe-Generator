@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About — HUMAN MESH</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="about-body">
+  <div class="about-shell">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <polygon points="12,2 21,8 18,20 6,20 3,8" />
+            <line x1="12" y1="2" x2="12" y2="12" />
+            <line x1="3" y1="8" x2="12" y2="12" />
+            <line x1="21" y1="8" x2="12" y2="12" />
+            <line x1="6" y1="20" x2="12" y2="12" />
+            <line x1="18" y1="20" x2="12" y2="12" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Human Mesh</h1>
+          <span class="brand-divider" aria-hidden="true">/</span>
+          <p class="subtitle">About</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <a class="btn btn-secondary" href="index.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+          Back to studio
+        </a>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="about-main">
+      <section class="about-intro">
+        <h2>Computational portrait geometry, rendered locally</h2>
+        <p>
+          Human Mesh is a browser-based generative art studio that transforms uploaded human photographs into
+          triangulated wireframe portraits. Instead of applying a static image filter, it analyzes facial structure,
+          luminance, and edge contours to construct a custom Delaunay mesh of interconnected points and triangles.
+        </p>
+      </section>
+
+      <section class="about-section">
+        <h3>How it works</h3>
+        <div class="about-grid">
+          <article class="about-card">
+            <span class="about-step">01</span>
+            <h4>Image analysis</h4>
+            <p>
+              Uploaded JPG, PNG, or WEBP photographs are sampled into perceptual luminance and 3×3 Sobel edge
+              magnitude maps directly in your browser.
+            </p>
+          </article>
+
+          <article class="about-card">
+            <span class="about-step">02</span>
+            <h4>Facial landmarking</h4>
+            <p>
+              MediaPipe Face Landmarker identifies eyes, eyebrows, nose, lips, and jawline to concentrate geometric
+              detail on recognizable facial features, with automatic edge-based fallback.
+            </p>
+          </article>
+
+          <article class="about-card">
+            <span class="about-step">03</span>
+            <h4>Adaptive point sampling</h4>
+            <p>
+              A Cumulative Distribution Function (CDF) paired with spatial minimum-distance checks places thousands of
+              non-clumping vertices—dense on lit features and sparse in shadows.
+            </p>
+          </article>
+
+          <article class="about-card">
+            <span class="about-step">04</span>
+            <h4>Delaunay triangulation</h4>
+            <p>
+              Delaunator connects the point cloud into a clean geometric mesh, rendered in real time on HTML5 Canvas
+              with customizable palettes, motion, and high-resolution PNG export.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="about-section">
+        <h3>Privacy &amp; architecture</h3>
+        <div class="about-card about-card-wide">
+          <p>
+            Every step—image decoding, facial landmark detection, point generation, triangulation, and PNG export—runs
+            100% locally in your browser. No photographs are uploaded to any server, and no accounts or databases are used.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Developer Footer -->
+    <footer class="about-footer">
+      <p>
+        Developed by <strong>Joy Kumar Yuv</strong>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <a href="https://joykumaryuv.me" target="_blank" rel="noopener noreferrer">joykumaryuv.me</a>
+      </p>
+    </footer>
+  </div>
+</body>
+</html>
