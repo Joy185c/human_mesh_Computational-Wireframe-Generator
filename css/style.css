@@ -774,6 +774,16 @@ input[type='color'] {
     height: auto;
     min-height: 100vh;
     width: 100%;
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+
+  .app-header,
+  .workspace-panel,
+  .workspace-toolbar,
+  .toolbar-toggles {
+    max-width: 100%;
+    flex-wrap: wrap;
   }
 
   .app-header {
@@ -848,8 +858,11 @@ input[type='color'] {
     height: auto;
   }
 
-  .canvas-viewport.is-split canvas {
-    max-height: 42vh;
+  .canvas-viewport.is-split canvas,
+  .canvas-viewport canvas {
+    width: 100%;
+    height: auto;
+    max-height: 56vh;
   }
 
   /* Touch-friendly targets on mobile */
