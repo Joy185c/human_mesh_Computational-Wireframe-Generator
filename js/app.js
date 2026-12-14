@@ -10,6 +10,7 @@ import { buildDelaunayMesh } from './triangulation.js';
 import { renderMeshArtwork } from './renderer.js';
 import { createDefaultSettings, initControls } from './controls.js';
 import { exportMeshToPng } from './export.js';
+import './theme.js';
 
 const state = {
   analysis: null,
