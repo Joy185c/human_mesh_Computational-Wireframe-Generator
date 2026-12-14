@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HUMAN MESH — Computational Portrait Generator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- Delaunator for fast Delaunay triangulation -->
+  <script src="https://cdn.jsdelivr.net/npm/delaunator@5.0.1/delaunator.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <polygon points="12,2 21,8 18,20 6,20 3,8" />
+            <line x1="12" y1="2" x2="12" y2="12" />
+            <line x1="3" y1="8" x2="12" y2="12" />
+            <line x1="21" y1="8" x2="12" y2="12" />
+            <line x1="6" y1="20" x2="12" y2="12" />
+            <line x1="18" y1="20" x2="12" y2="12" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>HUMAN MESH</h1>
+          <p class="subtitle">Computational Portrait Generator</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="status-pill" id="statusPill">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Ready for portrait</span>
+        </div>
+
+        <button class="btn btn-secondary" id="replaceBtn" type="button" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          Replace Image
+        </button>
+
+        <button class="btn btn-ghost" id="resetBtn" type="button" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+          Reset
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Studio Layout -->
+    <main class="studio-main">
+      <!-- Left: Artwork Workspace -->
+      <section class="workspace-panel" aria-label="Portrait Workspace">
+        <div class="workspace-toolbar">
+          <div class="segmented-control" role="group" aria-label="View Mode">
+            <button class="seg-btn active" data-view="mesh" type="button">Mesh</button>
+            <button class="seg-btn" data-view="split" type="button">Side by Side</button>
+            <button class="seg-btn" data-view="original" type="button">Original</button>
+          </div>
+
+          <div class="toolbar-toggles">
+            <label class="toggle-chip">
+              <input type="checkbox" id="showOriginalUnderlay" />
+              <span>Underlay Photo</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="showMeshToggle" checked />
+              <span>Show Mesh</span>
+            </label>
+          </div>
+
+          <div class="mesh-stats" id="meshStats">
+            <span>0 pts</span>
+            <span class="sep">/</span>
+            <span>0 tris</span>
+          </div>
+        </div>
+
+        <div class="canvas-stage" id="canvasStage">
+          <!-- Drag & Drop / Empty State -->
+          <div class="upload-dropzone" id="uploadDropzone" tabindex="0" role="button" aria-label="Upload portrait image">
+            <input type="file" id="fileInput" accept="image/jpeg,image/jpg,image/png,image/webp" hidden />
+            <div class="dropzone-inner">
+              <div class="dropzone-icon">
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <path d="m21 15-5-5L5 21" />
+                </svg>
+              </div>
+              <h2>Upload a Human Portrait</h2>
+              <p>Drag and drop a JPG, PNG, or WEBP photograph here, or click to browse.</p>
+              <div class="dropzone-actions">
+                <span class="btn btn-primary">Select Photograph</span>
+              </div>
+              <p class="dropzone-hint">All facial analysis and Delaunay triangulation runs locally in your browser.</p>
+            </div>
+          </div>
+
+          <!-- Dual / Single Canvas Container -->
+          <div class="canvas-viewport hidden" id="canvasViewport">
+            <div class="split-original hidden" id="splitOriginalWrap">
+              <span class="canvas-badge">Original</span>
+              <canvas id="originalCanvas"></canvas>
+            </div>
+            <div class="mesh-canvas-wrap" id="meshCanvasWrap">
+              <span class="canvas-badge hidden" id="meshBadge">Computational Mesh</span>
+              <canvas id="meshCanvas"></canvas>
+            </div>
+          </div>
+
+          <!-- Processing Overlay -->
+          <div class="processing-overlay hidden" id="processingOverlay">
+            <div class="spinner"></div>
+            <span id="processingLabel">Analyzing facial geometry...</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Controls Sidebar -->
+      <aside class="controls-panel" aria-label="Mesh Controls">
+        <div class="controls-scroll">
+          <!-- Presets -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Visual Presets</h3>
+            </div>
+            <div class="preset-grid" id="presetGrid">
+              <button class="preset-btn active" data-preset="copper" type="button">
+                <span class="swatch swatch-copper"></span>
+                <span>Copper Wireframe</span>
+              </button>
+              <button class="preset-btn" data-preset="golden" type="button">
+                <span class="swatch swatch-golden"></span>
+                <span>Golden Mesh</span>
+              </button>
+              <button class="preset-btn" data-preset="silver" type="button">
+                <span class="swatch swatch-silver"></span>
+                <span>Silver Neural</span>
+              </button>
+              <button class="preset-btn" data-preset="white" type="button">
+                <span class="swatch swatch-white"></span>
+                <span>White Particle</span>
+              </button>
+              <button class="preset-btn" data-preset="cyberpunk" type="button">
+                <span class="swatch swatch-cyberpunk"></span>
+                <span>Cyberpunk Mesh</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Geometry & Sampling -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Geometry &amp; Sampling</h3>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="pointDensity">Point Density</label>
+                <span class="val" id="pointDensityVal">11000</span>
+              </div>
+              <input type="range" id="pointDensity" min="2000" max="25000" step="500" value="11000" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="triangleSize">Max Triangle Size</label>
+                <span class="val" id="triangleSizeVal">85%</span>
+              </div>
+              <input type="range" id="triangleSize" min="20" max="100" step="1" value="85" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="faceDetail">Face Detail</label>
+                <span class="val" id="faceDetailVal">75%</span>
+              </div>
+              <input type="range" id="faceDetail" min="0" max="100" step="5" value="75" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="edgeSensitivity">Edge Sensitivity</label>
+                <span class="val" id="edgeSensitivityVal">65%</span>
+              </div>
+              <input type="range" id="edgeSensitivity" min="0" max="100" step="5" value="65" />
+            </div>
+          </div>
+
+          <!-- Rendering Style -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Wireframe Style</h3>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="lineThickness">Line Thickness</label>
+                <span class="val" id="lineThicknessVal">0.8 px</span>
+              </div>
+              <input type="range" id="lineThickness" min="0.3" max="2.5" step="0.1" value="0.8" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="meshOpacity">Mesh Opacity</label>
+                <span class="val" id="meshOpacityVal">90%</span>
+              </div>
+              <input type="range" id="meshOpacity" min="20" max="100" step="5" value="90" />
+            </div>
+
+            <div class="control-row">
+              <label for="bgColorPicker">Background Color</label>
+              <div class="color-picker-wrap">
+                <input type="color" id="bgColorPicker" value="#080D0D" />
+                <span class="mono-code" id="bgColorHex">#080D0D</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Motion & Interaction -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Motion &amp; Interaction</h3>
+            </div>
+
+            <label class="switch-row">
+              <span>Animate Mesh</span>
+              <input type="checkbox" id="animateMesh" />
+            </label>
+
+            <label class="switch-row">
+              <span>Mouse Interaction</span>
+              <input type="checkbox" id="mouseInteract" checked />
+            </label>
+
+            <label class="switch-row">
+              <span>Animated Pulse Lines</span>
+              <input type="checkbox" id="pulseLines" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Export Footer -->
+        <div class="controls-footer">
+          <div class="export-row">
+            <label for="exportScale">Resolution</label>
+            <select id="exportScale">
+              <option value="1">1x (Standard)</option>
+              <option value="2" selected>2x (High-Res)</option>
+              <option value="3">3x (Ultra Print)</option>
+            </select>
+          </div>
+          <button class="btn btn-primary btn-full" id="exportBtn" type="button" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            Export PNG Artwork
+          </button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Application Modules -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
