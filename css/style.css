@@ -756,24 +756,204 @@ input[type='color'] {
   cursor: pointer;
 }
 
-/* Responsive */
-@media (max-width: 960px) {
-  body {
-    overflow: auto;
+/* Responsive: Tablet, Mobile & Small Screens */
+@media (max-width: 1024px) {
+  .studio-main {
+    grid-template-columns: 1fr 280px;
   }
+}
+
+@media (max-width: 960px) {
+  html,
+  body {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
   .app-shell {
     height: auto;
     min-height: 100vh;
+    width: 100%;
   }
+
+  .app-header {
+    height: auto;
+    min-height: 52px;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .header-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .studio-main {
     grid-template-columns: 1fr;
   }
+
   .canvas-stage {
-    min-height: 460px;
+    padding: 16px;
+    min-height: 380px;
   }
+
+  .canvas-viewport canvas {
+    max-height: 62vh;
+  }
+
   .controls-panel {
     border-left: none;
     border-top: 1px solid var(--border-subtle);
+  }
+
+  .controls-scroll {
+    overflow-y: visible;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 20px;
+    padding: 20px 16px;
+  }
+
+  .control-section {
+    padding-bottom: 0;
+    margin-bottom: 0;
+    border-bottom: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .brand-divider,
+  .brand-text .subtitle,
+  .status-meta {
+    display: none;
+  }
+
+  .workspace-toolbar {
+    height: auto;
+    min-height: 44px;
+    padding: 8px 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .canvas-viewport.is-split {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .canvas-viewport.is-split .split-original,
+  .canvas-viewport.is-split .mesh-canvas-wrap {
+    width: 100%;
+    height: auto;
+  }
+
+  .canvas-viewport.is-split canvas {
+    max-height: 42vh;
+  }
+
+  /* Touch-friendly targets on mobile */
+  .btn {
+    min-height: 38px;
+    padding: 0 12px;
+  }
+
+  .seg-btn {
+    height: 32px;
+  }
+
+  .preset-btn {
+    height: 38px;
+  }
+
+  .switch-row {
+    height: 36px;
+  }
+
+  .switch-row input[type='checkbox'],
+  .toggle-chip input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+  }
+
+  input[type='range']::-webkit-slider-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  input[type='range']::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  .export-row select {
+    height: 36px;
+  }
+
+  .btn-full {
+    height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .controls-scroll {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .control-section {
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .control-section:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  .upload-dropzone {
+    padding: 28px 20px;
+  }
+
+  .onboard-card {
+    padding: 20px;
+  }
+
+  .about-main {
+    padding: 28px 16px;
+  }
+
+  .about-intro h2 {
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 420px) {
+  .app-header {
+    padding: 10px 12px;
+  }
+
+  .header-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .workspace-toolbar {
+    padding: 8px 12px;
+  }
+
+  .segmented-control {
+    width: 100%;
+  }
+
+  .seg-btn {
+    flex: 1;
+    padding: 0 6px;
+  }
+
+  .canvas-stage {
+    padding: 12px;
+    min-height: 320px;
   }
 }
 
