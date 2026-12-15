@@ -8,6 +8,7 @@ import { COLOR_THEMES } from './renderer.js';
 
 export function createDefaultSettings() {
   return {
+    renderMode: 'dark', // 'dark' | 'lightPaper'
     theme: 'copper',
     bgColor: '#080D0D',
     pointDensity: 7500,
@@ -67,10 +68,34 @@ export function initControls(settings, callbacks) {
   bindRange('lineThickness', 'lineThicknessVal', 'lineThickness', (v) => `${v.toFixed(1)} px`, false);
   bindRange('meshOpacity', 'meshOpacityVal', 'meshOpacity', (v) => `${Math.round(v)}%`, false);
 
-  // Color presets
+  // Color presets & Wireframe mode selector
+  const modeBtns = document.querySelectorAll('.mode-segmented .mode-btn');
   const presetBtns = document.querySelectorAll('#presetGrid .preset-btn');
   const bgPicker = document.getElementById('bgColorPicker');
   const bgHex = document.getElementById('bgColorHex');
+
+  modeBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.mode;
+      if (mode !== 'dark' && mode !== 'lightPaper') return;
+      if (settings.renderMode === mode) return;
+
+      modeBtns.forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      settings.renderMode = mode;
+
+      if (mode === 'lightPaper') {
+        settings.bgColor = '#FAFAF8';
+      } else {
+        settings.bgColor = COLOR_THEMES[settings.theme]?.bg || '#080D0D';
+      }
+      bgPicker.value = settings.bgColor;
+      bgHex.textContent = settings.bgColor.toUpperCase();
+
+      // Re-sample points for ink-on-paper vs light-on-dark without re-uploading
+      onGeometryChange();
+    });
+  });
 
   presetBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -80,11 +105,21 @@ export function initControls(settings, callbacks) {
       presetBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
 
+      const wasLight = settings.renderMode === 'lightPaper';
+      if (wasLight) {
+        settings.renderMode = 'dark';
+        modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === 'dark'));
+      }
+
       settings.theme = preset;
       settings.bgColor = COLOR_THEMES[preset].bg;
       bgPicker.value = settings.bgColor;
       bgHex.textContent = settings.bgColor.toUpperCase();
-      onStyleChange();
+      if (wasLight) {
+        onGeometryChange();
+      } else {
+        onStyleChange();
+      }
     });
   });
 
@@ -153,6 +188,10 @@ export function initControls(settings, callbacks) {
 
       presetBtns.forEach((b) => {
         b.classList.toggle('active', b.dataset.preset === settings.theme);
+      });
+
+      modeBtns.forEach((b) => {
+        b.classList.toggle('active', b.dataset.mode === settings.renderMode);
       });
 
       document.getElementById('showOriginalUnderlay').checked = settings.showOriginalUnderlay;

@@ -273,8 +273,14 @@ meshCanvas.addEventListener('mouseleave', () => {
   syncAnimationLoop();
 });
 
-// Optional ?image= URL parameter for quick testing / demo loading
+// Optional ?image= and ?mode= URL parameters for quick testing / demo loading
 const params = new URLSearchParams(window.location.search);
+const autoMode = params.get('mode');
+if (autoMode === 'lightPaper') {
+  state.settings.renderMode = 'lightPaper';
+  state.settings.bgColor = '#FAFAF8';
+  controlsApi.syncUI();
+}
 const autoImage = params.get('image');
 if (autoImage) {
   fetch(autoImage)

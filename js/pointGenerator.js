@@ -29,6 +29,7 @@ export function generateAdaptivePoints(analysis, faceData, params) {
   const targetCount = params.pointDensity;
   const faceWeight = (params.faceDetail / 100) * (detected ? 1.0 : 0);
   const edgeWeight = params.edgeSensitivity / 100;
+  const isLightPaper = params.renderMode === 'lightPaper';
 
   // Build combined importance map [0..1] and cumulative distribution (CDF)
   const totalPixels = width * height;
@@ -44,13 +45,24 @@ export function generateAdaptivePoints(analysis, faceData, params) {
     // When a face is detected, focus density on the portrait & suppress busy backgrounds
     const subjectFocus = detected ? 0.1 + 0.9 * Math.min(1, face * 1.5) : 1.0;
 
-    // Keep dark shadows (eye sockets, glasses, nostrils) sparse so 3D form stays crisp
-    const lumCurve = Math.pow(lum, 1.45);
-    const lumTerm = lumCurve * 0.82 * subjectFocus;
-    const edgeTerm = edge * edgeWeight * (0.2 + lum * 0.65) * (0.25 + 0.75 * subjectFocus);
-    const faceTerm = face * faceWeight * Math.pow(lum, 1.1) * 0.85;
+    let imp;
+    if (isLightPaper) {
+      // Light Paper (ink on white): darker areas (hair, eyes, shadows, contours) get denser triangles
+      const darkness = 1 - lum;
+      const darkCurve = Math.pow(darkness, 1.35);
+      const darkTerm = darkCurve * 0.78 * subjectFocus;
+      const edgeTerm = edge * edgeWeight * (0.35 + darkness * 0.55) * (0.25 + 0.75 * subjectFocus);
+      const faceTerm = face * faceWeight * (0.28 + darkness * 0.72) * 0.85;
+      imp = Math.min(1, 0.012 + darkTerm + edgeTerm + faceTerm);
+    } else {
+      // Dark Cinematic: bright lit skin gets dense triangles; dark shadows stay sparse
+      const lumCurve = Math.pow(lum, 1.45);
+      const lumTerm = lumCurve * 0.82 * subjectFocus;
+      const edgeTerm = edge * edgeWeight * (0.2 + lum * 0.65) * (0.25 + 0.75 * subjectFocus);
+      const faceTerm = face * faceWeight * Math.pow(lum, 1.1) * 0.85;
+      imp = Math.min(1, 0.008 + lumTerm + edgeTerm + faceTerm);
+    }
 
-    const imp = Math.min(1, 0.008 + lumTerm + edgeTerm + faceTerm);
     importance[i] = imp;
     totalImp += imp;
     cdf[i] = totalImp;

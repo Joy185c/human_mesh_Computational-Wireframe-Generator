@@ -38,7 +38,8 @@ export function exportMeshToPng(state, scale = 2) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `human-mesh-${state.settings.theme}-${outCanvas.width}x${outCanvas.height}.png`;
+    const modeTag = state.settings.renderMode === 'lightPaper' ? 'light-paper' : state.settings.theme;
+    link.download = `human-mesh-${modeTag}-${outCanvas.width}x${outCanvas.height}.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

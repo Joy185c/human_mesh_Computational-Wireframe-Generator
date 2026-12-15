@@ -52,6 +52,16 @@ export const COLOR_THEMES = {
   },
 };
 
+export const LIGHT_PAPER_THEME = {
+  name: 'Light Paper',
+  bg: '#FAFAF8',
+  high: [12, 13, 14],      // Deep black ink for darkest shadows / hair / eyes
+  mid: [68, 72, 76],       // Charcoal midtones
+  low: [182, 185, 188],    // Faint silver-grey for bright highlights
+  dot: [18, 20, 22],
+  pulse: [168, 95, 54],
+};
+
 function lerpColor(c1, c2, t) {
   return [
     Math.round(c1[0] + (c2[0] - c1[0]) * t),
@@ -81,7 +91,8 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
 
   const w = analysis.width;
   const h = analysis.height;
-  const theme = COLOR_THEMES[settings.theme] || COLOR_THEMES.copper;
+  const isLightPaper = settings.renderMode === 'lightPaper';
+  const theme = isLightPaper ? LIGHT_PAPER_THEME : (COLOR_THEMES[settings.theme] || COLOR_THEMES.copper);
 
   ctx.save();
   ctx.scale(scale, scale);
@@ -153,15 +164,16 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     const e = edges[i];
     if (e.len > maxEdgeLen) continue;
 
-    // Fade very long sparse edges slightly so they stay architectural
-    const lenFactor = Math.max(0.25, 1 - (e.len / maxEdgeLen) * 0.55);
-    const effectiveLum = Math.max(0, Math.min(1, e.lum * 0.92 + e.face * 0.08));
-    const bIdx = Math.min(BUCKETS - 1, Math.floor(effectiveLum * BUCKETS));
-    buckets[bIdx].push(e, lenFactor);
+    // In Light Paper mode, darker regions (1 - lum) get darker, crisper ink
+    const tone = isLightPaper
+      ? Math.max(0, Math.min(1, (1 - e.lum) * 0.92 + e.face * 0.08))
+      : Math.max(0, Math.min(1, e.lum * 0.92 + e.face * 0.08));
+    const bIdx = Math.min(BUCKETS - 1, Math.floor(tone * BUCKETS));
+    buckets[bIdx].push(e);
   }
 
   const baseOpacity = settings.meshOpacity / 100;
-  ctx.lineWidth = settings.lineThickness;
+  ctx.lineWidth = isLightPaper ? Math.max(0.35, settings.lineThickness * 0.85) : settings.lineThickness;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -169,15 +181,16 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     const list = buckets[b];
     if (list.length === 0) continue;
 
-    const bucketLum = (b + 0.5) / BUCKETS;
-    const [r, g, bl] = getThemeColor(theme, bucketLum);
-    // Crisp 3D shading: bright lit facets stand out cleanly, dark shadows recede
-    const alpha = Math.min(1, baseOpacity * (0.14 + Math.pow(bucketLum, 1.2) * 0.86));
+    const bucketTone = (b + 0.5) / BUCKETS;
+    const [r, g, bl] = getThemeColor(theme, bucketTone);
+    const alpha = isLightPaper
+      ? Math.min(1, baseOpacity * (0.12 + Math.pow(bucketTone, 1.15) * 0.82))
+      : Math.min(1, baseOpacity * (0.14 + Math.pow(bucketTone, 1.2) * 0.86));
 
     ctx.strokeStyle = `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;
     ctx.beginPath();
 
-    for (let k = 0; k < list.length; k += 2) {
+    for (let k = 0; k < list.length; k++) {
       const e = list[k];
       ctx.moveTo(px[e.a], py[e.a]);
       ctx.lineTo(px[e.b], py[e.b]);
@@ -195,7 +208,9 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     const pulsePhase = time * 0.0025;
     for (let i = 0; i < edges.length; i += 7) {
       const e = edges[i];
-      if (e.len > maxEdgeLen || e.lum < 0.35) continue;
+      if (e.len > maxEdgeLen) continue;
+      if (!isLightPaper && e.lum < 0.35) continue;
+      if (isLightPaper && e.lum > 0.65) continue;
       const wave = Math.sin(pulsePhase + i * 0.19);
       if (wave > 0.78) {
         const ax = px[e.a], ay = py[e.a];
@@ -208,14 +223,14 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     ctx.stroke();
   }
 
-  // 7. Subtle highlight vertex nodes only on brightest highlights (keeps wireframe lines clean)
+  // 7. Subtle highlight vertex nodes (brightest highlights in Dark, deepest ink in Light Paper)
   const [dr, dg, db] = theme.dot;
   ctx.fillStyle = `rgba(${dr},${dg},${db},${(baseOpacity * 0.38).toFixed(3)})`;
   const dotRadius = Math.max(0.45, settings.lineThickness * 0.65);
   ctx.beginPath();
   for (let i = 0; i < n; i++) {
     const p = points[i];
-    if (p.lum > 0.62) {
+    if (isLightPaper ? p.lum < 0.28 : p.lum > 0.62) {
       ctx.moveTo(px[i] + dotRadius, py[i]);
       ctx.arc(px[i], py[i], dotRadius, 0, Math.PI * 2);
     }
