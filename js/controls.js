@@ -80,8 +80,11 @@ export function initControls(settings, callbacks) {
       if (mode !== 'dark' && mode !== 'lightPaper') return;
       if (settings.renderMode === mode) return;
 
-      modeBtns.forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
+      modeBtns.forEach((b) => {
+        b.classList.remove('active', 'is-flipping');
+      });
+      void btn.offsetWidth; // restart CSS flip animation cleanly
+      btn.classList.add('active', 'is-flipping');
       settings.renderMode = mode;
 
       if (mode === 'lightPaper') {
@@ -92,8 +95,21 @@ export function initControls(settings, callbacks) {
       bgPicker.value = settings.bgColor;
       bgHex.textContent = settings.bgColor.toUpperCase();
 
-      // Re-sample points for ink-on-paper vs light-on-dark without re-uploading
-      onGeometryChange();
+      // 3D card-flip on the artwork frame, swapping geometry at the 90deg midpoint
+      const meshWrap = document.getElementById('meshCanvasWrap');
+      if (meshWrap && !meshWrap.classList.contains('hidden')) {
+        meshWrap.classList.remove('is-flipping-in', 'is-flipping-out');
+        void meshWrap.offsetWidth;
+        meshWrap.classList.add('is-flipping-out');
+        setTimeout(() => {
+          onGeometryChange();
+          meshWrap.classList.remove('is-flipping-out');
+          meshWrap.classList.add('is-flipping-in');
+          setTimeout(() => meshWrap.classList.remove('is-flipping-in'), 260);
+        }, 190);
+      } else {
+        onGeometryChange();
+      }
     });
   });
 

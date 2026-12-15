@@ -558,38 +558,93 @@ body {
   color: var(--text-primary);
 }
 
-/* Wireframe Mode Selector */
+/* Wireframe Mode Selector — Tactile 3D Card-Flip Switcher */
 .mode-segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
-  background-color: var(--bg-app);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  gap: 8px;
+  perspective: 800px;
 }
 
 .mode-btn {
-  height: 30px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
   color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
-}
-
-.mode-btn.active {
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
+  transform-style: preserve-3d;
+  transition:
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    transform 240ms var(--ease-out);
 }
 
 .mode-btn:hover:not(.active) {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
   color: var(--text-primary);
+}
+
+.mode-btn.active {
+  background-color: var(--accent-copper-dim);
+  border-color: var(--accent-copper);
+  color: var(--text-primary);
+}
+
+.mode-btn.is-flipping {
+  animation: btnCardFlip 440ms var(--ease-out);
+}
+
+@keyframes btnCardFlip {
+  0%   { transform: rotateY(0deg) scale(1); }
+  45%  { transform: rotateY(90deg) scale(0.96); }
+  100% { transform: rotateY(0deg) scale(1); }
+}
+
+.mode-chip {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.mode-chip-dark {
+  background: linear-gradient(135deg, #0b0e0e 55%, #c47d53 55%);
+}
+
+.mode-chip-light {
+  background: linear-gradient(135deg, #fafaf8 55%, #1c1e20 55%);
+  border-color: rgba(18, 20, 20, 0.28);
+}
+
+/* 3D Card-Flip transition on the artwork frame when switching modes */
+.canvas-viewport {
+  perspective: 1400px;
+}
+
+.mesh-canvas-wrap.is-flipping-out {
+  transform: rotateY(90deg) scale(0.97);
+  transition: transform 200ms ease-in;
+}
+
+.mesh-canvas-wrap.is-flipping-in {
+  animation: canvasFlipIn 240ms var(--ease-out) forwards;
+}
+
+@keyframes canvasFlipIn {
+  from { transform: rotateY(-90deg) scale(0.97); }
+  to   { transform: rotateY(0deg) scale(1); }
 }
 
 /* Preset Grid — uniform single-line height */
