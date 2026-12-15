@@ -47,15 +47,16 @@ export function generateAdaptivePoints(analysis, faceData, params) {
 
     let imp;
     if (isLightPaper) {
-      // Light Paper (ink on white): darker areas (hair, eyes, shadows, contours) get denser triangles
+      // Light Paper: strongly suppress background noise; concentrate density on eyes, nose, lips, hair & shadows
+      const lpFocus = detected ? 0.025 + 0.975 * Math.min(1, Math.pow(face * 1.55, 1.15)) : 1.0;
       const darkness = 1 - lum;
-      const darkCurve = Math.pow(darkness, 1.35);
-      const darkTerm = darkCurve * 0.78 * subjectFocus;
-      const edgeTerm = edge * edgeWeight * (0.35 + darkness * 0.55) * (0.25 + 0.75 * subjectFocus);
-      const faceTerm = face * faceWeight * (0.28 + darkness * 0.72) * 0.85;
-      imp = Math.min(1, 0.012 + darkTerm + edgeTerm + faceTerm);
+      const darkCurve = Math.pow(darkness, 1.42);
+      const darkTerm = darkCurve * 0.84 * lpFocus;
+      const edgeTerm = edge * edgeWeight * (0.45 + darkness * 0.55) * lpFocus;
+      const faceTerm = face * faceWeight * (0.22 + darkness * 0.78) * 0.95;
+      imp = Math.min(1, 0.005 + darkTerm + edgeTerm + faceTerm);
     } else {
-      // Dark Cinematic: bright lit skin gets dense triangles; dark shadows stay sparse
+      // Dark Cinematic: untouched
       const lumCurve = Math.pow(lum, 1.45);
       const lumTerm = lumCurve * 0.82 * subjectFocus;
       const edgeTerm = edge * edgeWeight * (0.2 + lum * 0.65) * (0.25 + 0.75 * subjectFocus);
@@ -72,8 +73,8 @@ export function generateAdaptivePoints(analysis, faceData, params) {
   const area = width * height;
   const avgAreaPerPoint = area / Math.max(400, targetCount);
   const baseRadius = Math.sqrt(avgAreaPerPoint) * 0.62;
-  const minRadiusFloor = Math.max(2.1, baseRadius * 0.28);
-  const maxRadiusCeil = Math.max(14, baseRadius * 2.5);
+  const minRadiusFloor = isLightPaper ? Math.max(1.25, baseRadius * 0.19) : Math.max(2.1, baseRadius * 0.28);
+  const maxRadiusCeil = isLightPaper ? Math.max(22, baseRadius * 3.4) : Math.max(14, baseRadius * 2.5);
 
   const cellSize = Math.max(2, minRadiusFloor);
   const gridW = Math.ceil(width / cellSize);
@@ -157,11 +158,14 @@ export function generateAdaptivePoints(analysis, faceData, params) {
 
   // 2. Insert facial landmark anchors when face is detected & faceDetail > 10
   if (detected && params.faceDetail > 10 && anchors.length > 0) {
-    const keepRatio = Math.min(1, params.faceDetail / 75);
+    const keepRatio = isLightPaper ? 1.0 : Math.min(1, params.faceDetail / 75);
     for (let i = 0; i < anchors.length; i++) {
       if (rng() <= keepRatio) {
         const a = anchors[i];
         addPoint(a.x, a.y, false);
+        if (isLightPaper && a.weight >= 1.0) {
+          addPoint(a.x + (rng() - 0.5) * 2.2, a.y + (rng() - 0.5) * 2.2, false);
+        }
       }
     }
   }

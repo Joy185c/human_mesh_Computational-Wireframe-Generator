@@ -154,6 +154,47 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
   // 4. Max triangle edge length filter (Triangle Size slider: 20%..100%)
   const diag = Math.hypot(w, h);
   const maxEdgeLen = (settings.triangleSize / 100) * (diag * 0.32);
+  const baseOpacity = settings.meshOpacity / 100;
+
+  // 4b. Light Paper only: subtle grayscale triangle shading for 3D sculptural volume
+  if (isLightPaper && mesh.triangles && mesh.triangles.length >= 3) {
+    const FILL_BUCKETS = 6;
+    const fillBuckets = Array.from({ length: FILL_BUCKETS }, () => []);
+    const tris = mesh.triangles;
+
+    for (let t = 0; t < tris.length; t += 3) {
+      const i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+      const p0 = points[i0], p1 = points[i1], p2 = points[i2];
+      const avgLum = (p0.lum + p1.lum + p2.lum) / 3;
+      const avgFace = (p0.face + p1.face + p2.face) / 3;
+      const darkness = 1 - avgLum;
+      if (darkness < 0.32 || avgFace < 0.08) continue;
+
+      const d1 = Math.hypot(px[i1] - px[i0], py[i1] - py[i0]);
+      const d2 = Math.hypot(px[i2] - px[i1], py[i2] - py[i1]);
+      const d3 = Math.hypot(px[i0] - px[i2], py[i0] - py[i2]);
+      if (d1 > maxEdgeLen || d2 > maxEdgeLen || d3 > maxEdgeLen) continue;
+
+      const fIdx = Math.min(FILL_BUCKETS - 1, Math.floor(((darkness - 0.32) / 0.68) * FILL_BUCKETS));
+      fillBuckets[fIdx].push(i0, i1, i2);
+    }
+
+    for (let f = 0; f < FILL_BUCKETS; f++) {
+      const list = fillBuckets[f];
+      if (!list.length) continue;
+      const shadeAlpha = baseOpacity * (0.012 + (f / FILL_BUCKETS) * 0.068);
+      ctx.fillStyle = `rgba(18, 20, 22, ${shadeAlpha.toFixed(4)})`;
+      ctx.beginPath();
+      for (let k = 0; k < list.length; k += 3) {
+        const a = list[k], b = list[k + 1], c = list[k + 2];
+        ctx.moveTo(px[a], py[a]);
+        ctx.lineTo(px[b], py[b]);
+        ctx.lineTo(px[c], py[c]);
+        ctx.closePath();
+      }
+      ctx.fill();
+    }
+  }
 
   // 5. Bucket edges by luminance level for ultra-fast batched stroke() calls
   const BUCKETS = 14;
@@ -164,16 +205,20 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     const e = edges[i];
     if (e.len > maxEdgeLen) continue;
 
-    // In Light Paper mode, darker regions (1 - lum) get darker, crisper ink
-    const tone = isLightPaper
-      ? Math.max(0, Math.min(1, (1 - e.lum) * 0.92 + e.face * 0.08))
-      : Math.max(0, Math.min(1, e.lum * 0.92 + e.face * 0.08));
+    // In Light Paper mode, darker regions (1 - lum) get darker, crisper ink,
+    // while sparse background edges stay light and unobtrusive
+    let tone;
+    if (isLightPaper) {
+      const bgAtten = 0.32 + 0.68 * Math.min(1, e.face * 1.5);
+      tone = Math.max(0, Math.min(1, (1 - e.lum) * bgAtten + e.face * 0.1));
+    } else {
+      tone = Math.max(0, Math.min(1, e.lum * 0.92 + e.face * 0.08));
+    }
     const bIdx = Math.min(BUCKETS - 1, Math.floor(tone * BUCKETS));
     buckets[bIdx].push(e);
   }
 
-  const baseOpacity = settings.meshOpacity / 100;
-  ctx.lineWidth = isLightPaper ? Math.max(0.35, settings.lineThickness * 0.85) : settings.lineThickness;
+  ctx.lineWidth = isLightPaper ? Math.max(0.32, settings.lineThickness * 0.68) : settings.lineThickness;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -184,7 +229,7 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     const bucketTone = (b + 0.5) / BUCKETS;
     const [r, g, bl] = getThemeColor(theme, bucketTone);
     const alpha = isLightPaper
-      ? Math.min(1, baseOpacity * (0.12 + Math.pow(bucketTone, 1.15) * 0.82))
+      ? Math.min(1, baseOpacity * (0.06 + Math.pow(bucketTone, 1.35) * 0.84))
       : Math.min(1, baseOpacity * (0.14 + Math.pow(bucketTone, 1.2) * 0.86));
 
     ctx.strokeStyle = `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;
