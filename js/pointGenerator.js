@@ -47,14 +47,14 @@ export function generateAdaptivePoints(analysis, faceData, params) {
 
     let imp;
     if (isLightPaper) {
-      // Light Paper: strongly suppress background noise; concentrate density on eyes, nose, lips, hair & shadows
-      const lpFocus = detected ? 0.025 + 0.975 * Math.min(1, Math.pow(face * 1.55, 1.15)) : 1.0;
+      // Light Paper: balanced full-portrait density (face, hair/hijab, shoulders, clothing + moderate background)
+      const lpFocus = detected ? 0.16 + 0.84 * Math.min(1, face * 1.45) : 1.0;
       const darkness = 1 - lum;
-      const darkCurve = Math.pow(darkness, 1.42);
-      const darkTerm = darkCurve * 0.84 * lpFocus;
-      const edgeTerm = edge * edgeWeight * (0.45 + darkness * 0.55) * lpFocus;
-      const faceTerm = face * faceWeight * (0.22 + darkness * 0.78) * 0.95;
-      imp = Math.min(1, 0.005 + darkTerm + edgeTerm + faceTerm);
+      const darkCurve = Math.pow(darkness, 1.32);
+      const darkTerm = darkCurve * 0.80 * lpFocus;
+      const edgeTerm = edge * edgeWeight * (0.38 + darkness * 0.52) * (0.3 + 0.7 * lpFocus);
+      const faceTerm = face * faceWeight * (0.25 + darkness * 0.75) * 0.9;
+      imp = Math.min(1, 0.014 + darkTerm + edgeTerm + faceTerm);
     } else {
       // Dark Cinematic: untouched
       const lumCurve = Math.pow(lum, 1.45);
@@ -74,7 +74,7 @@ export function generateAdaptivePoints(analysis, faceData, params) {
   const avgAreaPerPoint = area / Math.max(400, targetCount);
   const baseRadius = Math.sqrt(avgAreaPerPoint) * 0.62;
   const minRadiusFloor = isLightPaper ? Math.max(1.25, baseRadius * 0.19) : Math.max(2.1, baseRadius * 0.28);
-  const maxRadiusCeil = isLightPaper ? Math.max(22, baseRadius * 3.4) : Math.max(14, baseRadius * 2.5);
+  const maxRadiusCeil = isLightPaper ? Math.max(15, baseRadius * 2.5) : Math.max(14, baseRadius * 2.5);
 
   const cellSize = Math.max(2, minRadiusFloor);
   const gridW = Math.ceil(width / cellSize);

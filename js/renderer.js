@@ -205,11 +205,11 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     const e = edges[i];
     if (e.len > maxEdgeLen) continue;
 
-    // In Light Paper mode, darker regions (1 - lum) get darker, crisper ink,
-    // while sparse background edges stay light and unobtrusive
+    // In Light Paper mode, keep hair, clothing, shoulders and background clearly visible
+    // while giving dark facial shadows & contours crisp deep black ink
     let tone;
     if (isLightPaper) {
-      const bgAtten = 0.32 + 0.68 * Math.min(1, e.face * 1.5);
+      const bgAtten = 0.62 + 0.38 * Math.min(1, e.face * 1.35);
       tone = Math.max(0, Math.min(1, (1 - e.lum) * bgAtten + e.face * 0.1));
     } else {
       tone = Math.max(0, Math.min(1, e.lum * 0.92 + e.face * 0.08));
@@ -218,7 +218,7 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     buckets[bIdx].push(e);
   }
 
-  ctx.lineWidth = isLightPaper ? Math.max(0.32, settings.lineThickness * 0.68) : settings.lineThickness;
+  ctx.lineWidth = isLightPaper ? Math.max(0.45, settings.lineThickness * 0.88) : settings.lineThickness;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -229,7 +229,7 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     const bucketTone = (b + 0.5) / BUCKETS;
     const [r, g, bl] = getThemeColor(theme, bucketTone);
     const alpha = isLightPaper
-      ? Math.min(1, baseOpacity * (0.06 + Math.pow(bucketTone, 1.35) * 0.84))
+      ? Math.min(1, baseOpacity * (0.24 + Math.pow(bucketTone, 1.05) * 0.72))
       : Math.min(1, baseOpacity * (0.14 + Math.pow(bucketTone, 1.2) * 0.86));
 
     ctx.strokeStyle = `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;
