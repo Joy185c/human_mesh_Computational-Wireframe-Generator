@@ -10,7 +10,7 @@ export function createDefaultSettings() {
   return {
     theme: 'copper',
     bgColor: '#080D0D',
-    pointDensity: 11000,
+    pointDensity: 7500,
     triangleSize: 85,
     faceDetail: 85,
     edgeSensitivity: 75,

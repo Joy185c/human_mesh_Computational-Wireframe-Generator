@@ -41,13 +41,14 @@ export function generateAdaptivePoints(analysis, faceData, params) {
     const edge = edges[i];
     const face = detected ? faceMask[i] : 0;
 
-    // When a face is detected, strongly focus density on the portrait & suppress busy backgrounds
-    const subjectFocus = detected ? 0.08 + 0.92 * Math.min(1, face * 1.6) : 1.0;
+    // When a face is detected, focus density on the portrait & suppress busy backgrounds
+    const subjectFocus = detected ? 0.1 + 0.9 * Math.min(1, face * 1.5) : 1.0;
 
-    // Bright areas + edges + facial region drive density (matching reference portrait)
-    const lumTerm = Math.pow(lum, 1.35) * 0.72 * subjectFocus;
-    const edgeTerm = edge * edgeWeight * 0.85 * (0.22 + 0.78 * subjectFocus);
-    const faceTerm = face * faceWeight * (0.55 + lum * 0.65);
+    // Keep dark shadows (eye sockets, glasses, nostrils) sparse so 3D form stays crisp
+    const lumCurve = Math.pow(lum, 1.45);
+    const lumTerm = lumCurve * 0.82 * subjectFocus;
+    const edgeTerm = edge * edgeWeight * (0.2 + lum * 0.65) * (0.25 + 0.75 * subjectFocus);
+    const faceTerm = face * faceWeight * Math.pow(lum, 1.1) * 0.85;
 
     const imp = Math.min(1, 0.008 + lumTerm + edgeTerm + faceTerm);
     importance[i] = imp;
@@ -55,12 +56,12 @@ export function generateAdaptivePoints(analysis, faceData, params) {
     cdf[i] = totalImp;
   }
 
-  // Spatial hash grid to prevent clumping and create organic Poisson-like spacing
+  // Spatial hash grid to keep triangles clean, sculptural, and non-clumping
   const area = width * height;
   const avgAreaPerPoint = area / Math.max(400, targetCount);
-  const baseRadius = Math.sqrt(avgAreaPerPoint) * 0.54;
-  const minRadiusFloor = Math.max(0.85, baseRadius * 0.14);
-  const maxRadiusCeil = Math.max(10, baseRadius * 2.3);
+  const baseRadius = Math.sqrt(avgAreaPerPoint) * 0.62;
+  const minRadiusFloor = Math.max(2.1, baseRadius * 0.28);
+  const maxRadiusCeil = Math.max(14, baseRadius * 2.5);
 
   const cellSize = Math.max(2, minRadiusFloor);
   const gridW = Math.ceil(width / cellSize);

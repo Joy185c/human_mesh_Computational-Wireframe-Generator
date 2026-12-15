@@ -171,8 +171,8 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
 
     const bucketLum = (b + 0.5) / BUCKETS;
     const [r, g, bl] = getThemeColor(theme, bucketLum);
-    // Brighter regions are crisper & more opaque; dark regions are subtle
-    const alpha = Math.min(1, baseOpacity * (0.22 + bucketLum * 0.78));
+    // Crisp 3D shading: bright lit facets stand out cleanly, dark shadows recede
+    const alpha = Math.min(1, baseOpacity * (0.14 + Math.pow(bucketLum, 1.2) * 0.86));
 
     ctx.strokeStyle = `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;
     ctx.beginPath();
@@ -208,14 +208,14 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     ctx.stroke();
   }
 
-  // 7. Highlight vertex nodes on lit facial areas & sharp contours (stippled/dotted look)
+  // 7. Subtle highlight vertex nodes only on brightest highlights (keeps wireframe lines clean)
   const [dr, dg, db] = theme.dot;
-  ctx.fillStyle = `rgba(${dr},${dg},${db},${(baseOpacity * 0.88).toFixed(3)})`;
-  const dotRadius = Math.max(0.9, settings.lineThickness * 1.25);
+  ctx.fillStyle = `rgba(${dr},${dg},${db},${(baseOpacity * 0.38).toFixed(3)})`;
+  const dotRadius = Math.max(0.45, settings.lineThickness * 0.65);
   ctx.beginPath();
   for (let i = 0; i < n; i++) {
     const p = points[i];
-    if (p.lum > 0.28 || p.face > 0.32 || p.edge > 0.35) {
+    if (p.lum > 0.62) {
       ctx.moveTo(px[i] + dotRadius, py[i]);
       ctx.arc(px[i], py[i], dotRadius, 0, Math.PI * 2);
     }
