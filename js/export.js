@@ -29,6 +29,7 @@ export function exportMeshToPng(state, scale = 2) {
       ...state,
       time: 0,
       mouse: null,
+      isExport: true,
     },
     safeScale
   );

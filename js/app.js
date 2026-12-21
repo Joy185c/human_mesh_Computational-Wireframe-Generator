@@ -1,6 +1,6 @@
 /**
  * app.js
- * Main orchestrator for HUMAN MESH — Computational Portrait Generator.
+ * Main orchestrator for HUMAN MESH — Mesh Studio.
  */
 
 import { loadAndAnalyzeImage } from './imageLoader.js';
@@ -20,14 +20,21 @@ const state = {
   settings: createDefaultSettings(),
   mouse: { x: 0, y: 0, active: false },
   rafId: null,
+  animStartTime: 0,
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+  snapshotDataUrl: null,
 };
 
 // DOM Elements
+const studioMain = document.getElementById('studioMain');
 const dropzone = document.getElementById('uploadDropzone');
 const fileInput = document.getElementById('fileInput');
 const canvasStage = document.getElementById('canvasStage');
 const canvasViewport = document.getElementById('canvasViewport');
 const splitOriginalWrap = document.getElementById('splitOriginalWrap');
+const splitLeftBadge = document.getElementById('splitLeftBadge');
 const meshCanvasWrap = document.getElementById('meshCanvasWrap');
 const meshBadge = document.getElementById('meshBadge');
 const originalCanvas = document.getElementById('originalCanvas');
@@ -40,6 +47,11 @@ const meshStats = document.getElementById('meshStats');
 const replaceBtn = document.getElementById('replaceBtn');
 const resetBtn = document.getElementById('resetBtn');
 const exportBtn = document.getElementById('exportBtn');
+const playAnimBtn = document.getElementById('playAnimBtn');
+const saveSnapshotBtn = document.getElementById('saveSnapshotBtn');
+const snapshotViewBtn = document.getElementById('snapshotViewBtn');
+const zoomReadout = document.getElementById('zoomReadout');
+const fullscreenBtn = document.getElementById('fullscreenBtn');
 
 function setStatus(text, mode = 'idle') {
   statusText.textContent = text;
@@ -59,19 +71,43 @@ function updateStats() {
   meshStats.innerHTML = `<span>${pts} pts</span><span class="sep">/</span><span>${tris} tris</span>`;
 }
 
-function sizeCanvases() {
+function applyZoomPan() {
+  canvasViewport.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+  canvasViewport.classList.toggle('is-zoomed', state.zoom > 1.02);
+  if (zoomReadout) zoomReadout.textContent = `${Math.round(state.zoom * 100)}%`;
+}
+
+function drawLeftComparisonCanvas() {
   if (!state.analysis) return;
   const { width, height, img } = state.analysis;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-  meshCanvas.width = Math.round(width * dpr);
-  meshCanvas.height = Math.round(height * dpr);
-
   originalCanvas.width = Math.round(width * dpr);
   originalCanvas.height = Math.round(height * dpr);
   const octx = originalCanvas.getContext('2d');
   octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  octx.drawImage(img, 0, 0, width, height);
+
+  if (state.settings.viewMode === 'snapshot' && state.snapshotDataUrl) {
+    const snapImg = new Image();
+    snapImg.onload = () => {
+      octx.clearRect(0, 0, width, height);
+      octx.drawImage(snapImg, 0, 0, width, height);
+    };
+    snapImg.src = state.snapshotDataUrl;
+    if (splitLeftBadge) splitLeftBadge.textContent = 'Before (Snapshot)';
+  } else {
+    octx.drawImage(img, 0, 0, width, height);
+    if (splitLeftBadge) splitLeftBadge.textContent = 'Original';
+  }
+}
+
+function sizeCanvases() {
+  if (!state.analysis) return;
+  const { width, height } = state.analysis;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  meshCanvas.width = Math.round(width * dpr);
+  meshCanvas.height = Math.round(height * dpr);
+  drawLeftComparisonCanvas();
 }
 
 function drawFrame(time = 0) {
@@ -82,17 +118,23 @@ function drawFrame(time = 0) {
   renderMeshArtwork(ctx, { ...state, time }, dpr);
 }
 
-function syncAnimationLoop() {
+function syncAnimationLoop(resetClock = false) {
+  if (resetClock) state.animStartTime = performance.now();
   const needsLoop =
     state.analysis &&
-    (state.settings.animateMesh || state.settings.pulseLines || (state.settings.mouseInteract && state.mouse.active));
+    (state.settings.animPlaying ||
+      state.settings.pulseLines ||
+      ((state.settings.mouseInteract || state.settings.mouseLight) && state.mouse.active));
 
   if (needsLoop && !state.rafId) {
+    if (!state.animStartTime) state.animStartTime = performance.now();
     const tick = (now) => {
       drawFrame(now);
       if (
         state.analysis &&
-        (state.settings.animateMesh || state.settings.pulseLines || (state.settings.mouseInteract && state.mouse.active))
+        (state.settings.animPlaying ||
+          state.settings.pulseLines ||
+          ((state.settings.mouseInteract || state.settings.mouseLight) && state.mouse.active))
       ) {
         state.rafId = requestAnimationFrame(tick);
       } else {
@@ -119,17 +161,21 @@ function regenerateGeometry() {
 }
 
 function applyViewMode(mode) {
-  canvasViewport.classList.toggle('is-split', mode === 'split');
+  const isDual = mode === 'split' || mode === 'snapshot';
+  canvasViewport.classList.toggle('is-split', isDual);
   if (mode === 'mesh') {
     splitOriginalWrap.classList.add('hidden');
     meshCanvasWrap.classList.remove('hidden');
     meshBadge.classList.add('hidden');
   } else if (mode === 'original') {
+    drawLeftComparisonCanvas();
     splitOriginalWrap.classList.remove('hidden');
     meshCanvasWrap.classList.add('hidden');
   } else {
+    drawLeftComparisonCanvas();
     splitOriginalWrap.classList.remove('hidden');
     meshCanvasWrap.classList.remove('hidden');
+    meshBadge.textContent = mode === 'snapshot' ? 'After (Live)' : 'Live Studio';
     meshBadge.classList.remove('hidden');
   }
 }
@@ -142,13 +188,17 @@ async function handleImageFile(file) {
 
     const analysis = await loadAndAnalyzeImage(file);
     state.analysis = analysis;
+    state.snapshotDataUrl = null;
+    state.zoom = 1;
+    state.panX = 0;
+    state.panY = 0;
+    applyZoomPan();
 
     showProcessing(true, 'Detecting facial landmarks...');
     const faceData = await detectFaceFeatures(analysis.analysisCanvas, analysis.width, analysis.height);
     state.faceData = faceData;
 
     showProcessing(true, 'Computing Delaunay triangulation...');
-    // Yield a frame so UI updates cleanly
     await new Promise((r) => requestAnimationFrame(r));
 
     sizeCanvases();
@@ -161,6 +211,11 @@ async function handleImageFile(file) {
     replaceBtn.disabled = false;
     resetBtn.disabled = false;
     exportBtn.disabled = false;
+    if (playAnimBtn) playAnimBtn.disabled = false;
+    if (saveSnapshotBtn) saveSnapshotBtn.disabled = false;
+    if (snapshotViewBtn) snapshotViewBtn.disabled = true;
+
+    controlsApi.resetHistory();
 
     setStatus(
       faceData.detected ? 'Face landmarks detected' : 'Edge & luminance mesh ready',
@@ -175,13 +230,12 @@ async function handleImageFile(file) {
   }
 }
 
-// Initialize controls
 const controlsApi = initControls(state.settings, {
   onGeometryChange: () => {
     regenerateGeometry();
   },
-  onStyleChange: () => {
-    syncAnimationLoop();
+  onStyleChange: (resetClock = false) => {
+    syncAnimationLoop(resetClock);
   },
   onViewModeChange: (mode) => {
     applyViewMode(mode);
@@ -193,6 +247,27 @@ const controlsApi = initControls(state.settings, {
     fileInput.value = '';
     fileInput.click();
   },
+  onSaveSnapshot: () => {
+    if (!state.analysis) return;
+    drawFrame(0);
+    state.snapshotDataUrl = meshCanvas.toDataURL('image/png');
+    if (snapshotViewBtn) snapshotViewBtn.disabled = false;
+    setStatus('Before snapshot saved', 'ready');
+  },
+  onZoomChange: (action) => {
+    if (action === 'in') state.zoom = Math.min(4, +(state.zoom + 0.25).toFixed(2));
+    else if (action === 'out') state.zoom = Math.max(0.5, +(state.zoom - 0.25).toFixed(2));
+    else {
+      state.zoom = 1;
+      state.panX = 0;
+      state.panY = 0;
+    }
+    applyZoomPan();
+  },
+  onFullscreenToggle: () => {
+    const isFull = studioMain.classList.toggle('is-fullscreen');
+    if (fullscreenBtn) fullscreenBtn.textContent = isFull ? 'Exit focus' : 'Fullscreen';
+  },
   onReset: () => {
     if (state.rafId) {
       cancelAnimationFrame(state.rafId);
@@ -202,31 +277,96 @@ const controlsApi = initControls(state.settings, {
     state.faceData = null;
     state.points = [];
     state.mesh = { triangles: new Uint32Array(0), uniqueEdges: [], triangleCount: 0 };
+    state.snapshotDataUrl = null;
+    state.zoom = 1;
+    state.panX = 0;
+    state.panY = 0;
+    applyZoomPan();
+
     Object.assign(state.settings, createDefaultSettings());
     controlsApi.syncUI();
+    controlsApi.resetHistory();
 
     fileInput.value = '';
     canvasViewport.classList.add('hidden');
     dropzone.classList.remove('hidden');
+    studioMain.classList.remove('is-fullscreen');
+    if (fullscreenBtn) fullscreenBtn.textContent = 'Fullscreen';
+
     replaceBtn.disabled = true;
     resetBtn.disabled = true;
     exportBtn.disabled = true;
+    if (playAnimBtn) playAnimBtn.disabled = true;
+    if (saveSnapshotBtn) saveSnapshotBtn.disabled = true;
+    if (snapshotViewBtn) snapshotViewBtn.disabled = true;
+
     updateStats();
     setStatus('Ready for portrait', 'idle');
   },
 });
 
+// Wheel zoom & drag pan on canvas stage
+canvasStage.addEventListener(
+  'wheel',
+  (e) => {
+    if (!state.analysis) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.15 : -0.15;
+    state.zoom = Math.max(0.5, Math.min(4, +(state.zoom + delta).toFixed(2)));
+    if (state.zoom <= 1) {
+      state.panX = 0;
+      state.panY = 0;
+    }
+    applyZoomPan();
+  },
+  { passive: false }
+);
+
+let isPanning = false;
+let panStartX = 0;
+let panStartY = 0;
+canvasViewport.addEventListener('mousedown', (e) => {
+  if (state.zoom <= 1.02) return;
+  isPanning = true;
+  panStartX = e.clientX - state.panX;
+  panStartY = e.clientY - state.panY;
+  canvasViewport.classList.add('is-panning');
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isPanning) return;
+  state.panX = e.clientX - panStartX;
+  state.panY = e.clientY - panStartY;
+  applyZoomPan();
+});
+window.addEventListener('mouseup', () => {
+  if (!isPanning) return;
+  isPanning = false;
+  canvasViewport.classList.remove('is-panning');
+});
+
 // File upload & drag-and-drop listeners
-dropzone.addEventListener('click', () => {
+const selectPhotoBtn = document.getElementById('selectPhotoBtn');
+function openFilePicker() {
   fileInput.value = '';
   fileInput.click();
+}
+
+if (selectPhotoBtn) {
+  selectPhotoBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openFilePicker();
+  });
+}
+
+dropzone.addEventListener('click', (e) => {
+  if (e.target === fileInput) return;
+  openFilePicker();
 });
 
 dropzone.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
-    fileInput.value = '';
-    fileInput.click();
+    openFilePicker();
   }
 });
 
@@ -258,7 +398,7 @@ canvasStage.addEventListener('drop', (e) => {
 
 // Interactive mouse tracking on mesh canvas
 meshCanvas.addEventListener('mousemove', (e) => {
-  if (!state.analysis || !state.settings.mouseInteract) return;
+  if (!state.analysis || (!state.settings.mouseInteract && !state.settings.mouseLight)) return;
   const rect = meshCanvas.getBoundingClientRect();
   const scaleX = state.analysis.width / rect.width;
   const scaleY = state.analysis.height / rect.height;
@@ -278,8 +418,13 @@ const params = new URLSearchParams(window.location.search);
 const autoMode = params.get('mode');
 if (autoMode === 'lightPaper') {
   state.settings.renderMode = 'lightPaper';
+  state.settings.theme = 'paper';
   state.settings.bgColor = '#FAFAF8';
+  state.settings.meshColor = '#44484C';
+  state.settings.highlightColor = '#B6B9BC';
+  state.settings.shadowColor = '#0C0D0E';
   controlsApi.syncUI();
+  controlsApi.resetHistory();
 }
 const autoImage = params.get('image');
 if (autoImage) {
@@ -320,8 +465,8 @@ if (autoImage) {
     },
     {
       num: '02 / 03',
-      title: 'Refine & rescale geometry',
-      desc: 'Adjust point density (up to 25,000 points), triangle size, face detail, and wireframe palette in real time.',
+      title: 'Refine in Mesh Studio',
+      desc: 'Adjust geometry, portrait regions, lighting, depth, rendering styles, and presets in real time with undo/redo and snapshots.',
       cta: 'Next',
       svg: `<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
         <polygon points="12,2 21,8 18,20 6,20 3,8" stroke="#C47D53" />
@@ -336,7 +481,7 @@ if (autoImage) {
     {
       num: '03 / 03',
       title: 'Compare & export high-res PNG',
-      desc: 'Preview original and wireframe side by side, toggle subtle motion, and export crisp artwork up to 3x resolution.',
+      desc: 'Zoom, compare before/after snapshots, toggle motion, and export full-resolution PNG artwork up to 3x scale.',
       cta: "Let's make one",
       svg: `<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="#C47D53" />
@@ -397,7 +542,6 @@ if (autoImage) {
     guideBtn.addEventListener('click', openModal);
   }
 
-  // Show automatically only on first visit (and not during ?image= autoload)
   let alreadySeen = false;
   try {
     alreadySeen = localStorage.getItem('humanMeshOnboarded') === '1';

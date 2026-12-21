@@ -25,11 +25,41 @@ function createRng(seed = 1337) {
  */
 export function generateAdaptivePoints(analysis, faceData, params) {
   const { width, height, luminance, edges } = analysis;
-  const { detected, anchors, faceMask } = faceData;
+  const { detected, anchors, faceMask, faceBox } = faceData;
   const targetCount = params.pointDensity;
-  const faceWeight = (params.faceDetail / 100) * (detected ? 1.0 : 0);
+  const faceWeight = (params.faceDetail / 100) * (detected ? 1.0 : 0.7);
+  const hairWeight = (params.hairDetail ?? 70) / 100;
+  const clothingWeight = (params.clothingDetail ?? 55) / 100;
+  const bgWeight = (params.bgDetail ?? 35) / 100;
   const edgeWeight = params.edgeSensitivity / 100;
   const isLightPaper = params.renderMode === 'lightPaper';
+
+  // Estimate portrait bounds for hair & clothing regions (fallback to center portrait if no faceBox)
+  const box = faceBox || {
+    minX: width * 0.28,
+    maxX: width * 0.72,
+    minY: height * 0.18,
+    maxY: height * 0.62,
+    cx: width * 0.5,
+    cy: height * 0.4,
+  };
+  const faceW = Math.max(40, box.maxX - box.minX);
+  const faceH = Math.max(40, box.maxY - box.minY);
+
+  // Helper to classify pixel into portrait region: 'face' | 'hair' | 'clothing' | 'background'
+  function classifyRegion(x, y, faceVal) {
+    if (faceVal > 0.36) return 'face';
+    const dx = Math.abs(x - box.cx);
+    // Hair / head crown / hijab halo around and above face
+    if (y >= box.minY - faceH * 0.55 && y <= box.maxY + faceH * 0.2 && dx <= faceW * 0.95) {
+      return 'hair';
+    }
+    // Neck, shoulders & clothing below chin
+    if (y > box.maxY + faceH * 0.05 && dx <= faceW * 1.65) {
+      return 'clothing';
+    }
+    return 'background';
+  }
 
   // Build combined importance map [0..1] and cumulative distribution (CDF)
   const totalPixels = width * height;
@@ -37,36 +67,46 @@ export function generateAdaptivePoints(analysis, faceData, params) {
   const cdf = new Float64Array(totalPixels);
   let totalImp = 0;
 
-  for (let i = 0; i < totalPixels; i++) {
-    const lum = luminance[i];
-    const edge = edges[i];
-    const face = detected ? faceMask[i] : 0;
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x++) {
+      const i = rowOff + x;
+      const lum = luminance[i];
+      const edge = edges[i];
+      const face = detected ? faceMask[i] : 0;
+      const region = classifyRegion(x, y, face);
 
-    // When a face is detected, focus density on the portrait & suppress busy backgrounds
-    const subjectFocus = detected ? 0.1 + 0.9 * Math.min(1, face * 1.5) : 1.0;
+      const regionScale =
+        region === 'face'
+          ? 0.25 + faceWeight * 0.95
+          : region === 'hair'
+          ? 0.15 + hairWeight * 0.85
+          : region === 'clothing'
+          ? 0.1 + clothingWeight * 0.85
+          : 0.04 + bgWeight * 0.75;
 
-    let imp;
-    if (isLightPaper) {
-      // Light Paper: balanced full-portrait density (face, hair/hijab, shoulders, clothing + moderate background)
-      const lpFocus = detected ? 0.16 + 0.84 * Math.min(1, face * 1.45) : 1.0;
-      const darkness = 1 - lum;
-      const darkCurve = Math.pow(darkness, 1.32);
-      const darkTerm = darkCurve * 0.80 * lpFocus;
-      const edgeTerm = edge * edgeWeight * (0.38 + darkness * 0.52) * (0.3 + 0.7 * lpFocus);
-      const faceTerm = face * faceWeight * (0.25 + darkness * 0.75) * 0.9;
-      imp = Math.min(1, 0.014 + darkTerm + edgeTerm + faceTerm);
-    } else {
-      // Dark Cinematic: untouched
-      const lumCurve = Math.pow(lum, 1.45);
-      const lumTerm = lumCurve * 0.82 * subjectFocus;
-      const edgeTerm = edge * edgeWeight * (0.2 + lum * 0.65) * (0.25 + 0.75 * subjectFocus);
-      const faceTerm = face * faceWeight * Math.pow(lum, 1.1) * 0.85;
-      imp = Math.min(1, 0.008 + lumTerm + edgeTerm + faceTerm);
+      let imp;
+      if (isLightPaper) {
+        const lpFocus = detected ? 0.16 + 0.84 * Math.min(1, face * 1.45) : 1.0;
+        const darkness = 1 - lum;
+        const darkCurve = Math.pow(darkness, 1.32);
+        const darkTerm = darkCurve * 0.8 * lpFocus;
+        const edgeTerm = edge * edgeWeight * (0.38 + darkness * 0.52) * (0.3 + 0.7 * lpFocus);
+        const faceTerm = face * faceWeight * (0.25 + darkness * 0.75) * 0.9;
+        imp = Math.min(1, (0.014 + darkTerm + edgeTerm + faceTerm) * regionScale);
+      } else {
+        const subjectFocus = detected ? 0.1 + 0.9 * Math.min(1, face * 1.5) : 1.0;
+        const lumCurve = Math.pow(lum, 1.45);
+        const lumTerm = lumCurve * 0.82 * subjectFocus;
+        const edgeTerm = edge * edgeWeight * (0.2 + lum * 0.65) * (0.25 + 0.75 * subjectFocus);
+        const faceTerm = face * faceWeight * Math.pow(lum, 1.1) * 0.85;
+        imp = Math.min(1, (0.008 + lumTerm + edgeTerm + faceTerm) * regionScale);
+      }
+
+      importance[i] = imp;
+      totalImp += imp;
+      cdf[i] = totalImp;
     }
-
-    importance[i] = imp;
-    totalImp += imp;
-    cdf[i] = totalImp;
   }
 
   // Spatial hash grid to keep triangles clean, sculptural, and non-clumping
@@ -124,12 +164,20 @@ export function generateAdaptivePoints(analysis, faceData, params) {
       return false;
     }
 
+    const faceVal = detected ? faceMask[idx] : 0;
+    const lumVal = luminance[idx];
+    const region = classifyRegion(ix, iy, faceVal);
+    // Estimate 3D depth z [0..1] from facial prominence + luminance
+    const z = Math.min(1, Math.max(0, faceVal * 0.55 + lumVal * 0.45));
+
     const pt = {
       x,
       y,
-      lum: luminance[idx],
+      z,
+      lum: lumVal,
       edge: edges[idx],
-      face: detected ? faceMask[idx] : 0,
+      face: faceVal,
+      region,
       imp,
     };
 

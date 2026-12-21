@@ -1,30 +1,76 @@
 /**
  * controls.js
- * Binds all UI controls, presets, view-mode switches, and export triggers
- * to the central application state.
+ * Binds all Mesh Studio controls:
+ * - Wireframe Mode (Dark Cinematic | Light Paper) with 3D card-flip
+ * - 6 Premium Presets + Local Custom Presets
+ * - Geometry & Portrait Region sliders + visibility toggles
+ * - Depth, Lighting, Color & Glow controls
+ * - 4 Rendering Styles (Wireframe, Point Cloud, Solid Polygon, Hybrid)
+ * - Undo / Redo history stack + Keyboard shortcuts
+ * - Animation, Snapshot, Zoom/Pan, Fullscreen & Export triggers
  */
 
 import { COLOR_THEMES } from './renderer.js';
 
+const CUSTOM_PRESETS_KEY = 'humanMeshCustomPresets';
+
 export function createDefaultSettings() {
   return {
-    renderMode: 'dark', // 'dark' | 'lightPaper'
+    renderMode: 'dark',
     theme: 'copper',
-    bgColor: '#080D0D',
+    renderStyle: 'wireframe',
+    // Geometry
     pointDensity: 7500,
     triangleSize: 85,
-    faceDetail: 85,
-    edgeSensitivity: 75,
     lineThickness: 0.75,
     meshOpacity: 95,
+    vertexSize: 0.6,
+    edgeSensitivity: 75,
+    // Portrait regions
+    faceDetail: 85,
+    hairDetail: 70,
+    clothingDetail: 55,
+    bgDetail: 35,
+    showFace: true,
+    showHair: true,
+    showClothing: true,
+    showBackground: true,
+    // Depth & Lighting
+    depthIntensity: 55,
+    lightDirection: 315,
+    lightIntensity: 60,
+    shadowStrength: 50,
+    highlightStrength: 65,
+    contrast: 55,
+    perspective: 25,
+    // Color & Glow
+    bgColor: '#080D0D',
+    meshColor: '#C67C4E',
+    highlightColor: '#F4EADA',
+    shadowColor: '#703E2A',
+    glowIntensity: 0,
+    // View & Animation
     showOriginalUnderlay: false,
     showMesh: true,
-    animateMesh: false,
     mouseInteract: true,
+    mouseLight: false,
     pulseLines: false,
-    viewMode: 'mesh', // 'mesh' | 'split' | 'original'
+    animPlaying: false,
+    animType: 'depth',
+    animSpeed: 1,
+    viewMode: 'mesh',
   };
 }
+
+const GEOMETRY_KEYS = new Set([
+  'renderMode',
+  'pointDensity',
+  'edgeSensitivity',
+  'faceDetail',
+  'hairDetail',
+  'clothingDetail',
+  'bgDetail',
+]);
 
 export function initControls(settings, callbacks) {
   const {
@@ -34,18 +80,103 @@ export function initControls(settings, callbacks) {
     onExport,
     onReset,
     onReplaceClick,
+    onSaveSnapshot,
+    onZoomChange,
+    onFullscreenToggle,
   } = callbacks;
+
+  // Undo / Redo History Stack
+  const undoStack = [];
+  const redoStack = [];
+  const undoBtn = document.getElementById('undoBtn');
+  const redoBtn = document.getElementById('redoBtn');
+  let lastRecorded = JSON.stringify(settings);
+
+  function updateHistoryButtons() {
+    if (undoBtn) undoBtn.disabled = undoStack.length === 0;
+    if (redoBtn) redoBtn.disabled = redoStack.length === 0;
+  }
+
+  function recordHistory() {
+    const snap = JSON.stringify(settings);
+    if (snap === lastRecorded) return;
+    undoStack.push(lastRecorded);
+    if (undoStack.length > 40) undoStack.shift();
+    redoStack.length = 0;
+    lastRecorded = snap;
+    updateHistoryButtons();
+  }
+
+  function applySnapshotState(jsonStr) {
+    const prev = JSON.parse(lastRecorded);
+    const next = JSON.parse(jsonStr);
+    Object.assign(settings, next);
+    lastRecorded = jsonStr;
+    syncUI();
+    updateHistoryButtons();
+
+    let needsGeom = false;
+    for (const k of GEOMETRY_KEYS) {
+      if (prev[k] !== next[k]) {
+        needsGeom = true;
+        break;
+      }
+    }
+    if (needsGeom) onGeometryChange();
+    else onStyleChange();
+  }
+
+  if (undoBtn) {
+    undoBtn.addEventListener('click', () => {
+      if (!undoStack.length) return;
+      redoStack.push(lastRecorded);
+      const prev = undoStack.pop();
+      applySnapshotState(prev);
+    });
+  }
+
+  if (redoBtn) {
+    redoBtn.addEventListener('click', () => {
+      if (!redoStack.length) return;
+      undoStack.push(lastRecorded);
+      const next = redoStack.pop();
+      applySnapshotState(next);
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      if (undoStack.length) {
+        e.preventDefault();
+        undoBtn.click();
+      }
+    } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
+      if (redoStack.length) {
+        e.preventDefault();
+        redoBtn.click();
+      }
+    }
+  });
 
   let geomTimer = null;
   function scheduleGeometry() {
     clearTimeout(geomTimer);
-    geomTimer = setTimeout(() => onGeometryChange(), 55);
+    geomTimer = setTimeout(() => {
+      recordHistory();
+      onGeometryChange();
+    }, 55);
   }
 
-  // Helper to bind range slider + label readout
+  let styleTimer = null;
+  function scheduleStyleHistory() {
+    clearTimeout(styleTimer);
+    styleTimer = setTimeout(() => recordHistory(), 220);
+  }
+
   function bindRange(id, valId, key, formatter, isGeometry = false) {
     const input = document.getElementById(id);
     const readout = document.getElementById(valId);
+    if (!input || !readout) return;
     input.value = settings[key];
     readout.textContent = formatter(settings[key]);
 
@@ -57,22 +188,100 @@ export function initControls(settings, callbacks) {
         scheduleGeometry();
       } else {
         onStyleChange();
+        scheduleStyleHistory();
       }
     });
   }
 
+  // Geometry & Regions
   bindRange('pointDensity', 'pointDensityVal', 'pointDensity', (v) => `${Math.round(v)}`, true);
   bindRange('triangleSize', 'triangleSizeVal', 'triangleSize', (v) => `${Math.round(v)}%`, false);
-  bindRange('faceDetail', 'faceDetailVal', 'faceDetail', (v) => `${Math.round(v)}%`, true);
-  bindRange('edgeSensitivity', 'edgeSensitivityVal', 'edgeSensitivity', (v) => `${Math.round(v)}%`, true);
-  bindRange('lineThickness', 'lineThicknessVal', 'lineThickness', (v) => `${v.toFixed(1)} px`, false);
+  bindRange('lineThickness', 'lineThicknessVal', 'lineThickness', (v) => `${v.toFixed(2).replace(/\.00$/, '.0')} px`, false);
   bindRange('meshOpacity', 'meshOpacityVal', 'meshOpacity', (v) => `${Math.round(v)}%`, false);
+  bindRange('vertexSize', 'vertexSizeVal', 'vertexSize', (v) => `${v.toFixed(1)} px`, false);
+  bindRange('edgeSensitivity', 'edgeSensitivityVal', 'edgeSensitivity', (v) => `${Math.round(v)}%`, true);
 
-  // Color presets & Wireframe mode selector
+  bindRange('faceDetail', 'faceDetailVal', 'faceDetail', (v) => `${Math.round(v)}%`, true);
+  bindRange('hairDetail', 'hairDetailVal', 'hairDetail', (v) => `${Math.round(v)}%`, true);
+  bindRange('clothingDetail', 'clothingDetailVal', 'clothingDetail', (v) => `${Math.round(v)}%`, true);
+  bindRange('bgDetail', 'bgDetailVal', 'bgDetail', (v) => `${Math.round(v)}%`, true);
+
+  // Depth & Lighting
+  bindRange('depthIntensity', 'depthIntensityVal', 'depthIntensity', (v) => `${Math.round(v)}%`, false);
+  bindRange('lightDirection', 'lightDirectionVal', 'lightDirection', (v) => `${Math.round(v)}°`, false);
+  bindRange('lightIntensity', 'lightIntensityVal', 'lightIntensity', (v) => `${Math.round(v)}%`, false);
+  bindRange('shadowStrength', 'shadowStrengthVal', 'shadowStrength', (v) => `${Math.round(v)}%`, false);
+  bindRange('highlightStrength', 'highlightStrengthVal', 'highlightStrength', (v) => `${Math.round(v)}%`, false);
+  bindRange('contrast', 'contrastVal', 'contrast', (v) => `${Math.round(v)}%`, false);
+  bindRange('perspective', 'perspectiveVal', 'perspective', (v) => `${Math.round(v)}%`, false);
+  bindRange('glowIntensity', 'glowIntensityVal', 'glowIntensity', (v) => `${Math.round(v)}%`, false);
+
+  // Color Pickers
+  const colorBindings = [
+    ['bgColorPicker', 'bgColorHex', 'bgColor'],
+    ['meshColorPicker', 'meshColorHex', 'meshColor'],
+    ['highlightColorPicker', 'highlightColorHex', 'highlightColor'],
+    ['shadowColorPicker', 'shadowColorHex', 'shadowColor'],
+  ];
+
+  colorBindings.forEach(([pickerId, hexId, key]) => {
+    const picker = document.getElementById(pickerId);
+    const hex = document.getElementById(hexId);
+    if (!picker || !hex) return;
+    picker.value = settings[key];
+    hex.textContent = settings[key].toUpperCase();
+    picker.addEventListener('input', () => {
+      settings[key] = picker.value;
+      hex.textContent = picker.value.toUpperCase();
+      onStyleChange();
+      scheduleStyleHistory();
+    });
+  });
+
+  // Wireframe Mode (Dark Cinematic | Light Paper) with 3D card flip
   const modeBtns = document.querySelectorAll('.mode-segmented .mode-btn');
   const presetBtns = document.querySelectorAll('#presetGrid .preset-btn');
-  const bgPicker = document.getElementById('bgColorPicker');
-  const bgHex = document.getElementById('bgColorHex');
+  const styleBtns = document.querySelectorAll('#renderStyleGrid .style-btn');
+
+  function triggerModeFlip(callback) {
+    const meshWrap = document.getElementById('meshCanvasWrap');
+    if (meshWrap && !meshWrap.classList.contains('hidden')) {
+      meshWrap.classList.remove('is-flipping-in', 'is-flipping-out');
+      void meshWrap.offsetWidth;
+      meshWrap.classList.add('is-flipping-out');
+      setTimeout(() => {
+        callback();
+        meshWrap.classList.remove('is-flipping-out');
+        meshWrap.classList.add('is-flipping-in');
+        setTimeout(() => meshWrap.classList.remove('is-flipping-in'), 260);
+      }, 190);
+    } else {
+      callback();
+    }
+  }
+
+  function applyThemePreset(presetKey, flip = false) {
+    const t = COLOR_THEMES[presetKey];
+    if (!t) return;
+    const prevMode = settings.renderMode;
+
+    settings.theme = presetKey;
+    settings.renderMode = t.renderMode;
+    settings.bgColor = t.bg;
+    settings.meshColor = t.hexMid;
+    settings.highlightColor = t.hexHigh;
+    settings.shadowColor = t.hexLow;
+    syncUI();
+    recordHistory();
+
+    const modeChanged = prevMode !== settings.renderMode;
+    const exec = () => {
+      if (modeChanged) onGeometryChange();
+      else onStyleChange();
+    };
+    if (flip && modeChanged) triggerModeFlip(exec);
+    else exec();
+  }
 
   modeBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -80,92 +289,119 @@ export function initControls(settings, callbacks) {
       if (mode !== 'dark' && mode !== 'lightPaper') return;
       if (settings.renderMode === mode) return;
 
-      modeBtns.forEach((b) => {
-        b.classList.remove('active', 'is-flipping');
-      });
-      void btn.offsetWidth; // restart CSS flip animation cleanly
+      modeBtns.forEach((b) => b.classList.remove('active', 'is-flipping'));
+      void btn.offsetWidth;
       btn.classList.add('active', 'is-flipping');
-      settings.renderMode = mode;
 
-      if (mode === 'lightPaper') {
-        settings.bgColor = '#FAFAF8';
-      } else {
-        settings.bgColor = COLOR_THEMES[settings.theme]?.bg || '#080D0D';
-      }
-      bgPicker.value = settings.bgColor;
-      bgHex.textContent = settings.bgColor.toUpperCase();
-
-      // 3D card-flip on the artwork frame, swapping geometry at the 90deg midpoint
-      const meshWrap = document.getElementById('meshCanvasWrap');
-      if (meshWrap && !meshWrap.classList.contains('hidden')) {
-        meshWrap.classList.remove('is-flipping-in', 'is-flipping-out');
-        void meshWrap.offsetWidth;
-        meshWrap.classList.add('is-flipping-out');
-        setTimeout(() => {
-          onGeometryChange();
-          meshWrap.classList.remove('is-flipping-out');
-          meshWrap.classList.add('is-flipping-in');
-          setTimeout(() => meshWrap.classList.remove('is-flipping-in'), 260);
-        }, 190);
-      } else {
-        onGeometryChange();
-      }
+      const targetPreset = mode === 'lightPaper' ? 'paper' : (settings.theme === 'paper' ? 'copper' : settings.theme);
+      applyThemePreset(targetPreset, true);
     });
   });
 
   presetBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const preset = btn.dataset.preset;
-      if (!COLOR_THEMES[preset]) return;
-
-      presetBtns.forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-
-      const wasLight = settings.renderMode === 'lightPaper';
-      if (wasLight) {
-        settings.renderMode = 'dark';
-        modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === 'dark'));
-      }
-
-      settings.theme = preset;
-      settings.bgColor = COLOR_THEMES[preset].bg;
-      bgPicker.value = settings.bgColor;
-      bgHex.textContent = settings.bgColor.toUpperCase();
-      if (wasLight) {
-        onGeometryChange();
-      } else {
-        onStyleChange();
-      }
+      applyThemePreset(btn.dataset.preset, true);
     });
   });
 
-  // Background color picker
-  bgPicker.addEventListener('input', () => {
-    settings.bgColor = bgPicker.value;
-    bgHex.textContent = bgPicker.value.toUpperCase();
-    onStyleChange();
+  // Rendering Style (Wireframe | Point Cloud | Solid Polygon | Hybrid)
+  styleBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      settings.renderStyle = btn.dataset.style;
+      styleBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      recordHistory();
+      onStyleChange();
+    });
   });
+
+  // Custom Local Presets
+  const savePresetBtn = document.getElementById('savePresetBtn');
+  const customPresetsList = document.getElementById('customPresetsList');
+
+  function loadCustomPresets() {
+    try {
+      return JSON.parse(localStorage.getItem(CUSTOM_PRESETS_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  }
+
+  function renderCustomPresets() {
+    if (!customPresetsList) return;
+    const list = loadCustomPresets();
+    customPresetsList.innerHTML = '';
+    customPresetsList.classList.toggle('hidden', list.length === 0);
+
+    list.forEach((item, idx) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'custom-preset-chip';
+      chip.innerHTML = `<span>${item.name}</span><span class="custom-preset-del" data-del="${idx}" title="Delete preset">×</span>`;
+      chip.addEventListener('click', (e) => {
+        if (e.target.dataset.del !== undefined) {
+          const updated = loadCustomPresets();
+          updated.splice(idx, 1);
+          localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(updated));
+          renderCustomPresets();
+          return;
+        }
+        const prevMode = settings.renderMode;
+        const prevDensity = settings.pointDensity;
+        Object.assign(settings, item.data);
+        syncUI();
+        recordHistory();
+        if (prevMode !== settings.renderMode || prevDensity !== settings.pointDensity) {
+          onGeometryChange();
+        } else {
+          onStyleChange();
+        }
+      });
+      customPresetsList.appendChild(chip);
+    });
+  }
+
+  if (savePresetBtn) {
+    savePresetBtn.addEventListener('click', () => {
+      const list = loadCustomPresets();
+      const name = `Custom ${list.length + 1}`;
+      list.push({ name, data: { ...settings } });
+      try {
+        localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(list));
+      } catch {
+        // ignore quota errors
+      }
+      renderCustomPresets();
+    });
+  }
+  renderCustomPresets();
 
   // Checkboxes
   function bindCheck(id, key) {
     const el = document.getElementById(id);
+    if (!el) return;
     el.checked = settings[key];
     el.addEventListener('change', () => {
       settings[key] = el.checked;
+      recordHistory();
       onStyleChange();
     });
   }
 
+  bindCheck('showFace', 'showFace');
+  bindCheck('showHair', 'showHair');
+  bindCheck('showClothing', 'showClothing');
+  bindCheck('showBackground', 'showBackground');
   bindCheck('showOriginalUnderlay', 'showOriginalUnderlay');
   bindCheck('showMeshToggle', 'showMesh');
-  bindCheck('animateMesh', 'animateMesh');
   bindCheck('mouseInteract', 'mouseInteract');
+  bindCheck('mouseLightToggle', 'mouseLight');
   bindCheck('pulseLines', 'pulseLines');
 
   // View mode segmented control
   const segBtns = document.querySelectorAll('.segmented-control .seg-btn');
   segBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (btn.disabled) return;
       segBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       settings.viewMode = btn.dataset.view;
@@ -173,52 +409,121 @@ export function initControls(settings, callbacks) {
     });
   });
 
-  // Export button
+  // Animation Controls
+  const playAnimBtn = document.getElementById('playAnimBtn');
+  const animTypeSelect = document.getElementById('animTypeSelect');
+  const animSpeedInput = document.getElementById('animSpeed');
+
+  if (playAnimBtn) {
+    playAnimBtn.addEventListener('click', () => {
+      settings.animPlaying = !settings.animPlaying;
+      playAnimBtn.textContent = settings.animPlaying ? 'Pause' : 'Play';
+      onStyleChange(true);
+    });
+  }
+  if (animTypeSelect) {
+    animTypeSelect.addEventListener('change', () => {
+      settings.animType = animTypeSelect.value;
+      onStyleChange(true);
+    });
+  }
+  if (animSpeedInput) {
+    animSpeedInput.addEventListener('input', () => {
+      settings.animSpeed = parseFloat(animSpeedInput.value) || 1;
+    });
+  }
+
+  // Bottom bar buttons
+  document.getElementById('saveSnapshotBtn')?.addEventListener('click', onSaveSnapshot);
+  document.getElementById('zoomInBtn')?.addEventListener('click', () => onZoomChange('in'));
+  document.getElementById('zoomOutBtn')?.addEventListener('click', () => onZoomChange('out'));
+  document.getElementById('zoomFitBtn')?.addEventListener('click', () => onZoomChange('fit'));
+  document.getElementById('fullscreenBtn')?.addEventListener('click', onFullscreenToggle);
+
+  // Mobile collapsible panels
+  document.querySelectorAll('.mobile-collapse-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const panel = document.getElementById(btn.dataset.target);
+      if (panel) panel.classList.toggle('is-collapsed');
+    });
+  });
+
+  // Export, Reset & Replace
   document.getElementById('exportBtn').addEventListener('click', () => {
     const scale = parseInt(document.getElementById('exportScale').value, 10) || 2;
     onExport(scale);
   });
-
-  // Header Reset & Replace buttons
   document.getElementById('resetBtn').addEventListener('click', onReset);
   document.getElementById('replaceBtn').addEventListener('click', onReplaceClick);
 
-  // Sync UI back to defaults on reset
+  function syncUI() {
+    const setVal = (id, valId, v, fmt) => {
+      const el = document.getElementById(id);
+      const out = document.getElementById(valId);
+      if (el) el.value = v;
+      if (out) out.textContent = fmt(v);
+    };
+    setVal('pointDensity', 'pointDensityVal', settings.pointDensity, (v) => `${v}`);
+    setVal('triangleSize', 'triangleSizeVal', settings.triangleSize, (v) => `${v}%`);
+    setVal('lineThickness', 'lineThicknessVal', settings.lineThickness, (v) => `${v.toFixed(2).replace(/\.00$/, '.0')} px`);
+    setVal('meshOpacity', 'meshOpacityVal', settings.meshOpacity, (v) => `${v}%`);
+    setVal('vertexSize', 'vertexSizeVal', settings.vertexSize, (v) => `${v.toFixed(1)} px`);
+    setVal('edgeSensitivity', 'edgeSensitivityVal', settings.edgeSensitivity, (v) => `${v}%`);
+
+    setVal('faceDetail', 'faceDetailVal', settings.faceDetail, (v) => `${v}%`);
+    setVal('hairDetail', 'hairDetailVal', settings.hairDetail, (v) => `${v}%`);
+    setVal('clothingDetail', 'clothingDetailVal', settings.clothingDetail, (v) => `${v}%`);
+    setVal('bgDetail', 'bgDetailVal', settings.bgDetail, (v) => `${v}%`);
+
+    setVal('depthIntensity', 'depthIntensityVal', settings.depthIntensity, (v) => `${v}%`);
+    setVal('lightDirection', 'lightDirectionVal', settings.lightDirection, (v) => `${v}°`);
+    setVal('lightIntensity', 'lightIntensityVal', settings.lightIntensity, (v) => `${v}%`);
+    setVal('shadowStrength', 'shadowStrengthVal', settings.shadowStrength, (v) => `${v}%`);
+    setVal('highlightStrength', 'highlightStrengthVal', settings.highlightStrength, (v) => `${v}%`);
+    setVal('contrast', 'contrastVal', settings.contrast, (v) => `${v}%`);
+    setVal('perspective', 'perspectiveVal', settings.perspective, (v) => `${v}%`);
+    setVal('glowIntensity', 'glowIntensityVal', settings.glowIntensity, (v) => `${v}%`);
+
+    colorBindings.forEach(([pickerId, hexId, key]) => {
+      const p = document.getElementById(pickerId);
+      const h = document.getElementById(hexId);
+      if (p) p.value = settings[key];
+      if (h) h.textContent = settings[key].toUpperCase();
+    });
+
+    presetBtns.forEach((b) => b.classList.toggle('active', b.dataset.preset === settings.theme));
+    modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === settings.renderMode));
+    styleBtns.forEach((b) => b.classList.toggle('active', b.dataset.style === settings.renderStyle));
+    segBtns.forEach((b) => b.classList.toggle('active', b.dataset.view === settings.viewMode));
+
+    const checkMap = [
+      ['showFace', 'showFace'],
+      ['showHair', 'showHair'],
+      ['showClothing', 'showClothing'],
+      ['showBackground', 'showBackground'],
+      ['showOriginalUnderlay', 'showOriginalUnderlay'],
+      ['showMeshToggle', 'showMesh'],
+      ['mouseInteract', 'mouseInteract'],
+      ['mouseLightToggle', 'mouseLight'],
+      ['pulseLines', 'pulseLines'],
+    ];
+    checkMap.forEach(([id, key]) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = settings[key];
+    });
+
+    if (playAnimBtn) playAnimBtn.textContent = settings.animPlaying ? 'Pause' : 'Play';
+    if (animTypeSelect) animTypeSelect.value = settings.animType;
+    if (animSpeedInput) animSpeedInput.value = settings.animSpeed;
+  }
+
   return {
-    syncUI() {
-      document.getElementById('pointDensity').value = settings.pointDensity;
-      document.getElementById('pointDensityVal').textContent = `${settings.pointDensity}`;
-      document.getElementById('triangleSize').value = settings.triangleSize;
-      document.getElementById('triangleSizeVal').textContent = `${settings.triangleSize}%`;
-      document.getElementById('faceDetail').value = settings.faceDetail;
-      document.getElementById('faceDetailVal').textContent = `${settings.faceDetail}%`;
-      document.getElementById('edgeSensitivity').value = settings.edgeSensitivity;
-      document.getElementById('edgeSensitivityVal').textContent = `${settings.edgeSensitivity}%`;
-      document.getElementById('lineThickness').value = settings.lineThickness;
-      document.getElementById('lineThicknessVal').textContent = `${settings.lineThickness.toFixed(1)} px`;
-      document.getElementById('meshOpacity').value = settings.meshOpacity;
-      document.getElementById('meshOpacityVal').textContent = `${settings.meshOpacity}%`;
-
-      bgPicker.value = settings.bgColor;
-      bgHex.textContent = settings.bgColor.toUpperCase();
-
-      presetBtns.forEach((b) => {
-        b.classList.toggle('active', b.dataset.preset === settings.theme);
-      });
-
-      modeBtns.forEach((b) => {
-        b.classList.toggle('active', b.dataset.mode === settings.renderMode);
-      });
-
-      document.getElementById('showOriginalUnderlay').checked = settings.showOriginalUnderlay;
-      document.getElementById('showMeshToggle').checked = settings.showMesh;
-      document.getElementById('animateMesh').checked = settings.animateMesh;
-      document.getElementById('mouseInteract').checked = settings.mouseInteract;
-      document.getElementById('pulseLines').checked = settings.pulseLines;
-
-      segBtns.forEach((b) => {
-        b.classList.toggle('active', b.dataset.view === settings.viewMode);
-      });
+    syncUI,
+    resetHistory() {
+      undoStack.length = 0;
+      redoStack.length = 0;
+      lastRecorded = JSON.stringify(settings);
+      updateHistoryButtons();
     },
   };
 }

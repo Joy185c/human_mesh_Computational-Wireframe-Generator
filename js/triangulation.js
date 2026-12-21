@@ -52,8 +52,13 @@ export function buildDelaunayMesh(points, analysis) {
     const midLum = luminance[my * width + mx];
     const lum = (p1.lum + p2.lum + midLum * 2) * 0.25;
     const face = Math.max(p1.face, p2.face);
+    const z = (p1.z + p2.z) * 0.5;
+    const region = p1.region === p2.region ? p1.region : (p1.region === 'face' || p2.region === 'face' ? 'face' : p1.region);
+    // Approximate surface normal direction along edge for directional lighting
+    const nx = len > 0.01 ? (p2.x - p1.x) / len : 0;
+    const ny = len > 0.01 ? (p2.y - p1.y) / len : 0;
 
-    uniqueEdges.push({ a, b, len, lum, face });
+    uniqueEdges.push({ a, b, len, lum, face, z, region, nx, ny });
   }
 
   for (let t = 0; t < triangles.length; t += 3) {

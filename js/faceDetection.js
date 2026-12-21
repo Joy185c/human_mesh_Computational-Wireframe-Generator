@@ -59,11 +59,12 @@ async function getFaceLandmarker() {
 }
 
 /**
- * Detects facial landmarks on the analysis canvas and builds a facial importance map.
+ * Detects facial landmarks on the analysis canvas and builds a facial importance map
+ * plus a normalized face bounding box for region segmentation (face, hair, clothing, background).
  * @param {HTMLCanvasElement} canvas
  * @param {number} width
  * @param {number} height
- * @returns {Promise<{detected: boolean, anchors: Array<{x:number, y:number, weight:number}>, faceMask: Float32Array}>}
+ * @returns {Promise<{detected: boolean, anchors: Array, faceMask: Float32Array, faceBox: Object|null}>}
  */
 export async function detectFaceFeatures(canvas, width, height) {
   const faceMask = new Float32Array(width * height);
@@ -71,13 +72,13 @@ export async function detectFaceFeatures(canvas, width, height) {
 
   const landmarker = await getFaceLandmarker();
   if (!landmarker) {
-    return { detected: false, anchors, faceMask };
+    return { detected: false, anchors, faceMask, faceBox: null };
   }
 
   try {
     const result = landmarker.detect(canvas);
     if (!result || !result.faceLandmarks || result.faceLandmarks.length === 0) {
-      return { detected: false, anchors, faceMask };
+      return { detected: false, anchors, faceMask, faceBox: null };
     }
 
     // Build an offscreen mask canvas to paint soft facial importance regions
@@ -89,6 +90,7 @@ export async function detectFaceFeatures(canvas, width, height) {
     mctx.fillRect(0, 0, width, height);
 
     const highSet = new Set(HIGH_DETAIL_INDICES);
+    let primaryBox = null;
 
     for (const landmarks of result.faceLandmarks) {
       // Compute bounding box of face for proportional brush radius
@@ -100,6 +102,9 @@ export async function detectFaceFeatures(canvas, width, height) {
         if (px > maxX) maxX = px;
         if (py < minY) minY = py;
         if (py > maxY) maxY = py;
+      }
+      if (!primaryBox) {
+        primaryBox = { minX, maxX, minY, maxY, cx: (minX + maxX) * 0.5, cy: (minY + maxY) * 0.5 };
       }
       const faceSpan = Math.max(40, Math.hypot(maxX - minX, maxY - minY));
 
@@ -144,9 +149,9 @@ export async function detectFaceFeatures(canvas, width, height) {
       faceMask[i] = maskData[i * 4] / 255;
     }
 
-    return { detected: true, anchors, faceMask };
+    return { detected: true, anchors, faceMask, faceBox: primaryBox };
   } catch (err) {
     console.warn('Face detection error, falling back to image analysis:', err);
-    return { detected: false, anchors: [], faceMask };
+    return { detected: false, anchors: [], faceMask, faceBox: null };
   }
 }

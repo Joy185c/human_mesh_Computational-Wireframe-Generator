@@ -3,17 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HUMAN MESH — Computational Portrait Studio</title>
+  <title>HUMAN MESH — Mesh Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=3" />
-  <!-- Delaunator for fast Delaunay triangulation -->
+  <link rel="stylesheet" href="css/style.css?v=4" />
   <script src="https://cdn.jsdelivr.net/npm/delaunator@5.0.1/delaunator.min.js"></script>
 </head>
 <body>
   <div class="app-shell">
-    <!-- Header -->
+    <!-- Top Bar -->
     <header class="app-header">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
@@ -30,7 +29,7 @@
         <div class="brand-text">
           <h1>Human Mesh</h1>
           <span class="brand-divider" aria-hidden="true">/</span>
-          <p class="subtitle">Computational Portrait Studio</p>
+          <p class="subtitle">Mesh Studio</p>
         </div>
       </div>
 
@@ -40,12 +39,27 @@
           <span id="statusText">Ready for portrait</span>
         </div>
 
+        <div class="history-group" role="group" aria-label="Editing history">
+          <button class="btn btn-ghost btn-icon" id="undoBtn" type="button" title="Undo (Ctrl+Z)" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M9 14 4 9l5-5" />
+              <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+            </svg>
+          </button>
+          <button class="btn btn-ghost btn-icon" id="redoBtn" type="button" title="Redo (Ctrl+Y)" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="m15 14 5-5-5-5" />
+              <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" />
+            </svg>
+          </button>
+        </div>
+
         <a class="btn btn-ghost" href="about.html">About</a>
         <button class="btn btn-ghost" id="guideBtn" type="button">Guide</button>
         <button class="btn btn-ghost" id="themeToggleBtn" type="button" aria-label="Switch to light mode"></button>
 
         <button class="btn btn-secondary" id="replaceBtn" type="button" disabled>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <polyline points="17 8 12 3 7 8" />
             <line x1="12" y1="3" x2="12" y2="15" />
@@ -53,49 +67,201 @@
           Replace
         </button>
 
-        <button class="btn btn-ghost" id="resetBtn" type="button" disabled>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-            <path d="M3 3v5h5" />
-          </svg>
-          Reset
-        </button>
+        <button class="btn btn-ghost" id="resetBtn" type="button" disabled>Back / Reset</button>
+
+        <div class="header-export">
+          <select id="exportScale" aria-label="Export scale">
+            <option value="1">1x</option>
+            <option value="2" selected>2x</option>
+            <option value="3">3x</option>
+          </select>
+          <button class="btn btn-primary" id="exportBtn" type="button" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            Export PNG
+          </button>
+        </div>
       </div>
     </header>
 
-    <!-- Main Studio Layout -->
-    <main class="studio-main">
-      <!-- Left: Artwork Workspace -->
-      <section class="workspace-panel" aria-label="Portrait Workspace">
-        <div class="workspace-toolbar">
-          <div class="segmented-control" role="group" aria-label="View Mode">
-            <button class="seg-btn active" data-view="mesh" type="button">Mesh</button>
-            <button class="seg-btn" data-view="split" type="button">Side by side</button>
-            <button class="seg-btn" data-view="original" type="button">Original</button>
+    <!-- 3-Column Studio Workspace -->
+    <main class="studio-main" id="studioMain">
+      <!-- LEFT PANEL: Presets, Mode, Geometry & Portrait Regions -->
+      <aside class="side-panel left-panel" id="leftPanel" aria-label="Presets and Geometry">
+        <button class="mobile-collapse-btn" type="button" data-target="leftPanel">
+          <span>Presets &amp; Geometry</span>
+          <span class="collapse-chevron">▾</span>
+        </button>
+        <div class="panel-scroll">
+          <!-- Wireframe Mode -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Wireframe mode</h3>
+            </div>
+            <div class="mode-segmented" role="group" aria-label="Wireframe Mode">
+              <button class="mode-btn active" data-mode="dark" type="button">
+                <span class="mode-chip mode-chip-dark" aria-hidden="true"></span>
+                <span class="mode-label">Dark Cinematic</span>
+              </button>
+              <button class="mode-btn" data-mode="lightPaper" type="button">
+                <span class="mode-chip mode-chip-light" aria-hidden="true"></span>
+                <span class="mode-label">Light Paper</span>
+              </button>
+            </div>
           </div>
 
-          <div class="toolbar-toggles">
-            <label class="toggle-chip">
-              <input type="checkbox" id="showOriginalUnderlay" />
-              <span>Underlay photo</span>
-            </label>
-            <label class="toggle-chip">
-              <input type="checkbox" id="showMeshToggle" checked />
-              <span>Show mesh</span>
-            </label>
+          <!-- 6 Premium Presets + Custom Presets -->
+          <div class="control-section">
+            <div class="section-header section-header-row">
+              <h3>Style presets</h3>
+              <button class="btn-inline" id="savePresetBtn" type="button">Save preset</button>
+            </div>
+            <div class="preset-grid" id="presetGrid">
+              <button class="preset-btn active" data-preset="copper" type="button">
+                <span class="swatch swatch-copper"></span>
+                <span>Copper Noir</span>
+              </button>
+              <button class="preset-btn" data-preset="paper" type="button">
+                <span class="swatch swatch-paper"></span>
+                <span>Paper Geometry</span>
+              </button>
+              <button class="preset-btn" data-preset="golden" type="button">
+                <span class="swatch swatch-golden"></span>
+                <span>Golden Mesh</span>
+              </button>
+              <button class="preset-btn" data-preset="silver" type="button">
+                <span class="swatch swatch-silver"></span>
+                <span>Platinum Silver</span>
+              </button>
+              <button class="preset-btn" data-preset="holoblue" type="button">
+                <span class="swatch swatch-holoblue"></span>
+                <span>Holographic Blue</span>
+              </button>
+              <button class="preset-btn" data-preset="matrix" type="button">
+                <span class="swatch swatch-matrix"></span>
+                <span>Matrix Green</span>
+              </button>
+            </div>
+            <div class="custom-presets-list hidden" id="customPresetsList"></div>
           </div>
 
-          <div class="mesh-stats" id="meshStats">
-            <span>0 pts</span>
-            <span class="sep">/</span>
-            <span>0 tris</span>
+          <!-- Geometry Controls -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Geometry</h3>
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="pointDensity">Mesh density</label>
+                <span class="val" id="pointDensityVal">7500</span>
+              </div>
+              <input type="range" id="pointDensity" min="2000" max="25000" step="500" value="7500" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="triangleSize">Max triangle size</label>
+                <span class="val" id="triangleSizeVal">85%</span>
+              </div>
+              <input type="range" id="triangleSize" min="20" max="100" step="1" value="85" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="lineThickness">Line thickness</label>
+                <span class="val" id="lineThicknessVal">0.75 px</span>
+              </div>
+              <input type="range" id="lineThickness" min="0.3" max="2.5" step="0.05" value="0.75" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="meshOpacity">Line opacity</label>
+                <span class="val" id="meshOpacityVal">95%</span>
+              </div>
+              <input type="range" id="meshOpacity" min="15" max="100" step="5" value="95" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="vertexSize">Vertex size</label>
+                <span class="val" id="vertexSizeVal">0.6 px</span>
+              </div>
+              <input type="range" id="vertexSize" min="0" max="3.0" step="0.1" value="0.6" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="edgeSensitivity">Edge sensitivity</label>
+                <span class="val" id="edgeSensitivityVal">75%</span>
+              </div>
+              <input type="range" id="edgeSensitivity" min="0" max="100" step="5" value="75" />
+            </div>
+          </div>
+
+          <!-- Adaptive Portrait Regions -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Portrait regions</h3>
+            </div>
+
+            <div class="region-row">
+              <div class="region-head">
+                <label class="region-check">
+                  <input type="checkbox" id="showFace" checked />
+                  <span>Face</span>
+                </label>
+                <span class="val" id="faceDetailVal">85%</span>
+              </div>
+              <input type="range" id="faceDetail" min="0" max="100" step="5" value="85" />
+            </div>
+
+            <div class="region-row">
+              <div class="region-head">
+                <label class="region-check">
+                  <input type="checkbox" id="showHair" checked />
+                  <span>Hair</span>
+                </label>
+                <span class="val" id="hairDetailVal">70%</span>
+              </div>
+              <input type="range" id="hairDetail" min="0" max="100" step="5" value="70" />
+            </div>
+
+            <div class="region-row">
+              <div class="region-head">
+                <label class="region-check">
+                  <input type="checkbox" id="showClothing" checked />
+                  <span>Clothing</span>
+                </label>
+                <span class="val" id="clothingDetailVal">55%</span>
+              </div>
+              <input type="range" id="clothingDetail" min="0" max="100" step="5" value="55" />
+            </div>
+
+            <div class="region-row">
+              <div class="region-head">
+                <label class="region-check">
+                  <input type="checkbox" id="showBackground" checked />
+                  <span>Background</span>
+                </label>
+                <span class="val" id="bgDetailVal">35%</span>
+              </div>
+              <input type="range" id="bgDetail" min="0" max="100" step="5" value="35" />
+            </div>
           </div>
         </div>
+      </aside>
 
+      <!-- CENTER: Interactive Artwork Canvas + Bottom Bar -->
+      <section class="workspace-panel" id="workspacePanel" aria-label="Portrait Workspace">
         <div class="canvas-stage" id="canvasStage">
-          <!-- Drag & Drop / Empty State with bespoke geometric portrait wireframe preview -->
+          <input type="file" id="fileInput" accept="image/jpeg,image/jpg,image/png,image/webp" hidden />
+          <!-- Drag & Drop / Empty State -->
           <div class="upload-dropzone" id="uploadDropzone" tabindex="0" role="button" aria-label="Upload portrait image">
-            <input type="file" id="fileInput" accept="image/jpeg,image/jpg,image/png,image/webp" hidden />
             <div class="dropzone-inner">
               <div class="dropzone-wireframe" aria-hidden="true">
                 <svg width="88" height="88" viewBox="0 0 96 96" fill="none">
@@ -116,18 +282,18 @@
                   <circle cx="48" cy="84" r="1.5" fill="#C47D53" />
                 </svg>
               </div>
-              <h2>Drop a portrait to triangulate</h2>
+              <h2>Drop a portrait to enter Mesh Studio</h2>
               <p>Accepts JPG, PNG, or WEBP. Facial landmarks and Delaunay geometry run locally in your browser</p>
               <div class="dropzone-actions">
-                <span class="btn btn-primary">Select photograph</span>
+                <button class="btn btn-primary" id="selectPhotoBtn" type="button">Select photograph</button>
               </div>
             </div>
           </div>
 
-          <!-- Dual / Single Canvas Container with Optical Registration Frame -->
+          <!-- Dual / Single / Snapshot Canvas Viewport -->
           <div class="canvas-viewport hidden" id="canvasViewport">
             <div class="split-original hidden" id="splitOriginalWrap">
-              <span class="canvas-badge">Original</span>
+              <span class="canvas-badge" id="splitLeftBadge">Original</span>
               <canvas id="originalCanvas"></canvas>
             </div>
             <div class="mesh-canvas-wrap" id="meshCanvasWrap">
@@ -135,7 +301,7 @@
               <span class="reg-mark reg-tr" aria-hidden="true"></span>
               <span class="reg-mark reg-bl" aria-hidden="true"></span>
               <span class="reg-mark reg-br" aria-hidden="true"></span>
-              <span class="canvas-badge hidden" id="meshBadge">Wireframe</span>
+              <span class="canvas-badge hidden" id="meshBadge">Live Studio</span>
               <canvas id="meshCanvas"></canvas>
             </div>
           </div>
@@ -146,168 +312,204 @@
             <span id="processingLabel">Analyzing facial geometry</span>
           </div>
         </div>
+
+        <!-- Bottom Bar: Zoom, Comparison, Snapshot, Fullscreen & Animation -->
+        <div class="studio-bottom-bar">
+          <div class="bar-group">
+            <div class="segmented-control" role="group" aria-label="View Mode">
+              <button class="seg-btn active" data-view="mesh" type="button">Mesh</button>
+              <button class="seg-btn" data-view="split" type="button">Side by side</button>
+              <button class="seg-btn" data-view="original" type="button">Original</button>
+              <button class="seg-btn" data-view="snapshot" id="snapshotViewBtn" type="button" disabled>Before / After</button>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="saveSnapshotBtn" type="button" disabled>Save snapshot</button>
+            <label class="toggle-chip">
+              <input type="checkbox" id="showOriginalUnderlay" />
+              <span>Underlay</span>
+            </label>
+          </div>
+
+          <div class="bar-group">
+            <button class="btn btn-ghost btn-icon" id="zoomOutBtn" type="button" title="Zoom out">−</button>
+            <span class="mono-readout" id="zoomReadout">100%</span>
+            <button class="btn btn-ghost btn-icon" id="zoomInBtn" type="button" title="Zoom in">+</button>
+            <button class="btn btn-ghost btn-sm" id="zoomFitBtn" type="button">Fit</button>
+            <button class="btn btn-ghost btn-sm" id="fullscreenBtn" type="button">Fullscreen</button>
+          </div>
+
+          <div class="bar-group">
+            <button class="btn btn-secondary btn-sm" id="playAnimBtn" type="button" disabled>Play</button>
+            <select id="animTypeSelect" class="bar-select" aria-label="Animation style">
+              <option value="depth">Subtle depth</option>
+              <option value="reveal">Mesh reveal</option>
+              <option value="draw">Progressive draw</option>
+            </select>
+            <label class="speed-control" title="Animation speed">
+              <span>Speed</span>
+              <input type="range" id="animSpeed" min="0.25" max="3" step="0.25" value="1" />
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="mouseLightToggle" />
+              <span>Mouse light</span>
+            </label>
+          </div>
+
+          <div class="mesh-stats" id="meshStats">
+            <span>0 pts</span>
+            <span class="sep">/</span>
+            <span>0 tris</span>
+          </div>
+        </div>
       </section>
 
-      <!-- Right: Controls Sidebar -->
-      <aside class="controls-panel" aria-label="Mesh Controls">
-        <div class="controls-scroll">
-          <!-- Render Mode Selector -->
-          <div class="control-section">
-            <div class="section-header">
-              <h3>Wireframe mode</h3>
-            </div>
-            <div class="mode-segmented" role="group" aria-label="Wireframe Mode">
-              <button class="mode-btn active" data-mode="dark" type="button">
-                <span class="mode-chip mode-chip-dark" aria-hidden="true"></span>
-                <span class="mode-label">Dark Cinematic</span>
-              </button>
-              <button class="mode-btn" data-mode="lightPaper" type="button">
-                <span class="mode-chip mode-chip-light" aria-hidden="true"></span>
-                <span class="mode-label">Light Paper</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Presets -->
-          <div class="control-section">
-            <div class="section-header">
-              <h3>Wireframe palette</h3>
-            </div>
-            <div class="preset-grid" id="presetGrid">
-              <button class="preset-btn active" data-preset="copper" type="button">
-                <span class="swatch swatch-copper"></span>
-                <span>Copper</span>
-              </button>
-              <button class="preset-btn" data-preset="golden" type="button">
-                <span class="swatch swatch-golden"></span>
-                <span>Golden</span>
-              </button>
-              <button class="preset-btn" data-preset="silver" type="button">
-                <span class="swatch swatch-silver"></span>
-                <span>Silver</span>
-              </button>
-              <button class="preset-btn" data-preset="white" type="button">
-                <span class="swatch swatch-white"></span>
-                <span>Monochrome</span>
-              </button>
-              <button class="preset-btn preset-wide" data-preset="cyberpunk" type="button">
-                <span class="swatch swatch-cyberpunk"></span>
-                <span>Cyberpunk</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Geometry & Sampling -->
-          <div class="control-section">
-            <div class="section-header">
-              <h3>Geometry &amp; sampling</h3>
-            </div>
-
-            <div class="control-group">
-              <div class="control-label">
-                <label for="pointDensity">Point density</label>
-                <span class="val" id="pointDensityVal">7500</span>
-              </div>
-              <input type="range" id="pointDensity" min="2000" max="25000" step="500" value="7500" />
-            </div>
-
-            <div class="control-group">
-              <div class="control-label">
-                <label for="triangleSize">Max triangle size</label>
-                <span class="val" id="triangleSizeVal">85%</span>
-              </div>
-              <input type="range" id="triangleSize" min="20" max="100" step="1" value="85" />
-            </div>
-
-            <div class="control-group">
-              <div class="control-label">
-                <label for="faceDetail">Face detail</label>
-                <span class="val" id="faceDetailVal">85%</span>
-              </div>
-              <input type="range" id="faceDetail" min="0" max="100" step="5" value="85" />
-            </div>
-
-            <div class="control-group">
-              <div class="control-label">
-                <label for="edgeSensitivity">Edge sensitivity</label>
-                <span class="val" id="edgeSensitivityVal">75%</span>
-              </div>
-              <input type="range" id="edgeSensitivity" min="0" max="100" step="5" value="75" />
-            </div>
-          </div>
-
+      <!-- RIGHT PANEL: Rendering Style, Depth & Lighting, Color -->
+      <aside class="side-panel right-panel" id="rightPanel" aria-label="Depth, Lighting and Color">
+        <button class="mobile-collapse-btn" type="button" data-target="rightPanel">
+          <span>Depth, Lighting &amp; Color</span>
+          <span class="collapse-chevron">▾</span>
+        </button>
+        <div class="panel-scroll">
           <!-- Rendering Style -->
           <div class="control-section">
             <div class="section-header">
-              <h3>Line &amp; surface</h3>
+              <h3>Rendering style</h3>
+            </div>
+            <div class="render-style-grid" id="renderStyleGrid">
+              <button class="style-btn active" data-style="wireframe" type="button">Wireframe</button>
+              <button class="style-btn" data-style="pointCloud" type="button">Point Cloud</button>
+              <button class="style-btn" data-style="solidPolygon" type="button">Solid Polygon</button>
+              <button class="style-btn" data-style="hybrid" type="button">Hybrid Mesh</button>
+            </div>
+          </div>
+
+          <!-- Depth & Lighting -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Depth &amp; lighting</h3>
             </div>
 
             <div class="control-group">
               <div class="control-label">
-                <label for="lineThickness">Line thickness</label>
-                <span class="val" id="lineThicknessVal">0.75 px</span>
+                <label for="depthIntensity">Depth intensity</label>
+                <span class="val" id="depthIntensityVal">55%</span>
               </div>
-              <input type="range" id="lineThickness" min="0.3" max="2.5" step="0.05" value="0.75" />
+              <input type="range" id="depthIntensity" min="0" max="100" step="5" value="55" />
             </div>
 
             <div class="control-group">
               <div class="control-label">
-                <label for="meshOpacity">Mesh opacity</label>
-                <span class="val" id="meshOpacityVal">95%</span>
+                <label for="lightDirection">Light direction</label>
+                <span class="val" id="lightDirectionVal">315°</span>
               </div>
-              <input type="range" id="meshOpacity" min="20" max="100" step="5" value="95" />
+              <input type="range" id="lightDirection" min="0" max="360" step="5" value="315" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="lightIntensity">Light intensity</label>
+                <span class="val" id="lightIntensityVal">60%</span>
+              </div>
+              <input type="range" id="lightIntensity" min="0" max="100" step="5" value="60" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="shadowStrength">Shadow strength</label>
+                <span class="val" id="shadowStrengthVal">50%</span>
+              </div>
+              <input type="range" id="shadowStrength" min="0" max="100" step="5" value="50" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="highlightStrength">Highlight strength</label>
+                <span class="val" id="highlightStrengthVal">65%</span>
+              </div>
+              <input type="range" id="highlightStrength" min="0" max="100" step="5" value="65" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="contrast">Contrast</label>
+                <span class="val" id="contrastVal">55%</span>
+              </div>
+              <input type="range" id="contrast" min="0" max="100" step="5" value="55" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label">
+                <label for="perspective">Perspective</label>
+                <span class="val" id="perspectiveVal">25%</span>
+              </div>
+              <input type="range" id="perspective" min="0" max="100" step="5" value="25" />
+            </div>
+          </div>
+
+          <!-- Color & Glow -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Color</h3>
             </div>
 
             <div class="control-row">
-              <label for="bgColorPicker">Canvas backdrop</label>
+              <label for="bgColorPicker">Background</label>
               <div class="color-picker-wrap">
                 <input type="color" id="bgColorPicker" value="#080D0D" />
                 <span class="mono-code" id="bgColorHex">#080D0D</span>
               </div>
             </div>
-          </div>
 
-          <!-- Motion & Interaction -->
-          <div class="control-section">
-            <div class="section-header">
-              <h3>Motion &amp; interaction</h3>
+            <div class="control-row">
+              <label for="meshColorPicker">Mesh</label>
+              <div class="color-picker-wrap">
+                <input type="color" id="meshColorPicker" value="#C67C4E" />
+                <span class="mono-code" id="meshColorHex">#C67C4E</span>
+              </div>
             </div>
 
-            <label class="switch-row">
-              <span>Animate mesh</span>
-              <input type="checkbox" id="animateMesh" />
-            </label>
+            <div class="control-row">
+              <label for="highlightColorPicker">Highlight</label>
+              <div class="color-picker-wrap">
+                <input type="color" id="highlightColorPicker" value="#F4EADA" />
+                <span class="mono-code" id="highlightColorHex">#F4EADA</span>
+              </div>
+            </div>
 
+            <div class="control-row">
+              <label for="shadowColorPicker">Shadow</label>
+              <div class="color-picker-wrap">
+                <input type="color" id="shadowColorPicker" value="#703E2A" />
+                <span class="mono-code" id="shadowColorHex">#703E2A</span>
+              </div>
+            </div>
+
+            <div class="control-group" style="margin-top: 12px;">
+              <div class="control-label">
+                <label for="glowIntensity">Glow intensity</label>
+                <span class="val" id="glowIntensityVal">0%</span>
+              </div>
+              <input type="range" id="glowIntensity" min="0" max="100" step="5" value="0" />
+            </div>
+          </div>
+
+          <!-- Interaction -->
+          <div class="control-section">
+            <div class="section-header">
+              <h3>Interaction</h3>
+            </div>
             <label class="switch-row">
-              <span>Mouse interaction</span>
+              <span>Show mesh</span>
+              <input type="checkbox" id="showMeshToggle" checked />
+            </label>
+            <label class="switch-row">
+              <span>Mouse repulsion</span>
               <input type="checkbox" id="mouseInteract" checked />
             </label>
-
             <label class="switch-row">
               <span>Pulse lines</span>
               <input type="checkbox" id="pulseLines" />
             </label>
           </div>
-        </div>
-
-        <!-- Export Footer -->
-        <div class="controls-footer">
-          <div class="export-row">
-            <label for="exportScale">Export scale</label>
-            <select id="exportScale">
-              <option value="1">1x Standard</option>
-              <option value="2" selected>2x High-res</option>
-              <option value="3">3x Print</option>
-            </select>
-          </div>
-          <button class="btn btn-primary btn-full" id="exportBtn" type="button" disabled>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            Export PNG
-          </button>
         </div>
       </aside>
     </main>
@@ -340,6 +542,6 @@
   </div>
 
   <!-- Application Modules -->
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/app.js?v=2"></script>
 </body>
 </html>
