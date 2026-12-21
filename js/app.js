@@ -10,6 +10,8 @@ import { buildDelaunayMesh } from './triangulation.js';
 import { renderMeshArtwork } from './renderer.js';
 import { createDefaultSettings, initControls } from './controls.js';
 import { exportMeshToPng } from './export.js';
+import { exportDissolveVideo } from './videoExport.js';
+import { initLiveCounter, recordSuccessfulGeneration } from './counter.js';
 import './theme.js';
 
 const state = {
@@ -47,6 +49,7 @@ const meshStats = document.getElementById('meshStats');
 const replaceBtn = document.getElementById('replaceBtn');
 const resetBtn = document.getElementById('resetBtn');
 const exportBtn = document.getElementById('exportBtn');
+const open3dStudioBtn = document.getElementById('open3dStudioBtn');
 const playAnimBtn = document.getElementById('playAnimBtn');
 const saveSnapshotBtn = document.getElementById('saveSnapshotBtn');
 const snapshotViewBtn = document.getElementById('snapshotViewBtn');
@@ -123,16 +126,54 @@ function syncAnimationLoop(resetClock = false) {
   const needsLoop =
     state.analysis &&
     (state.settings.animPlaying ||
+      (state.settings.dissolveEnabled && state.settings.dissolvePlaying) ||
       state.settings.pulseLines ||
       ((state.settings.mouseInteract || state.settings.mouseLight) && state.mouse.active));
 
+  let lastTick = performance.now();
   if (needsLoop && !state.rafId) {
     if (!state.animStartTime) state.animStartTime = performance.now();
     const tick = (now) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTick) * 0.001));
+      lastTick = now;
+
+      // Advance dissolve timeline when playing
+      if (state.settings.dissolveEnabled && state.settings.dissolvePlaying) {
+        const dir = state.settings.dissolveReverse ? -1 : 1;
+        let next = state.settings.dissolveAmount + dir * dt * 22 * (state.settings.dissolveSpeed || 1);
+        if (next > 100) {
+          if (state.settings.dissolveLoop) next = 0;
+          else {
+            next = 100;
+            state.settings.dissolvePlaying = false;
+            const b = document.getElementById('dissolvePlayBtn');
+            if (b) b.textContent = 'Play';
+          }
+        } else if (next < 0) {
+          if (state.settings.dissolveLoop) next = 100;
+          else {
+            next = 0;
+            state.settings.dissolvePlaying = false;
+            const b = document.getElementById('dissolvePlayBtn');
+            if (b) b.textContent = 'Play';
+          }
+        }
+        state.settings.dissolveAmount = next;
+        const tl = document.getElementById('dissolveTimeline');
+        const tlVal = document.getElementById('dissolveTimelineVal');
+        const da = document.getElementById('dissolveAmount');
+        const daVal = document.getElementById('dissolveAmountVal');
+        if (tl) tl.value = next;
+        if (tlVal) tlVal.textContent = `${Math.round(next)}%`;
+        if (da) da.value = next;
+        if (daVal) daVal.textContent = `${Math.round(next)}%`;
+      }
+
       drawFrame(now);
       if (
         state.analysis &&
         (state.settings.animPlaying ||
+          (state.settings.dissolveEnabled && state.settings.dissolvePlaying) ||
           state.settings.pulseLines ||
           ((state.settings.mouseInteract || state.settings.mouseLight) && state.mouse.active))
       ) {
@@ -211,6 +252,7 @@ async function handleImageFile(file) {
     replaceBtn.disabled = false;
     resetBtn.disabled = false;
     exportBtn.disabled = false;
+    if (open3dStudioBtn) open3dStudioBtn.disabled = false;
     if (playAnimBtn) playAnimBtn.disabled = false;
     if (saveSnapshotBtn) saveSnapshotBtn.disabled = false;
     if (snapshotViewBtn) snapshotViewBtn.disabled = true;
@@ -221,6 +263,20 @@ async function handleImageFile(file) {
       faceData.detected ? 'Face landmarks detected' : 'Edge & luminance mesh ready',
       'ready'
     );
+
+    // Record only after generation succeeds (unique ID per upload prevents duplicate counting)
+    if (state.points.length > 0 && state.mesh.triangleCount > 0) {
+      const genId =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `gen-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const activeMode = state.settings.dissolveEnabled
+        ? 'dissolve'
+        : state.settings.renderMode === 'lightPaper'
+        ? 'lightPaper'
+        : 'dark';
+      recordSuccessfulGeneration(genId, activeMode);
+    }
   } catch (err) {
     console.error(err);
     setStatus(err.message || 'Image load failed', 'idle');
@@ -268,6 +324,50 @@ const controlsApi = initControls(state.settings, {
     const isFull = studioMain.classList.toggle('is-fullscreen');
     if (fullscreenBtn) fullscreenBtn.textContent = isFull ? 'Exit focus' : 'Fullscreen';
   },
+  onDissolvePlayToggle: () => {
+    state.settings.dissolvePlaying = !state.settings.dissolvePlaying;
+    const b = document.getElementById('dissolvePlayBtn');
+    if (b) b.textContent = state.settings.dissolvePlaying ? 'Pause' : 'Play';
+    syncAnimationLoop(true);
+  },
+  onDissolveReplay: () => {
+    state.settings.dissolveAmount = state.settings.dissolveReverse ? 100 : 0;
+    state.settings.dissolvePlaying = true;
+    controlsApi.syncUI();
+    syncAnimationLoop(true);
+  },
+  onCaptureFrame: () => {
+    const scale = parseInt(document.getElementById('exportScale')?.value || '2', 10) || 2;
+    exportMeshToPng(state, scale);
+  },
+  onExportVideo: async ({ maxDim, durationSec }) => {
+    if (!state.analysis) return;
+    const btn = document.getElementById('exportVideoBtn');
+    try {
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Recording...';
+      }
+      setStatus('Exporting dissolve video...', 'working');
+      await exportDissolveVideo(state, {
+        maxDim,
+        durationSec,
+        onProgress: (p) => {
+          if (btn) btn.textContent = `Recording ${Math.round(p * 100)}%`;
+        },
+      });
+      setStatus('Video exported', 'ready');
+    } catch (err) {
+      console.error(err);
+      setStatus(err.message || 'Video export failed', 'idle');
+      alert(err.message || 'Could not export video.');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Export Video';
+      }
+    }
+  },
   onReset: () => {
     if (state.rafId) {
       cancelAnimationFrame(state.rafId);
@@ -296,6 +396,7 @@ const controlsApi = initControls(state.settings, {
     replaceBtn.disabled = true;
     resetBtn.disabled = true;
     exportBtn.disabled = true;
+    if (open3dStudioBtn) open3dStudioBtn.disabled = true;
     if (playAnimBtn) playAnimBtn.disabled = true;
     if (saveSnapshotBtn) saveSnapshotBtn.disabled = true;
     if (snapshotViewBtn) snapshotViewBtn.disabled = true;
@@ -351,15 +452,19 @@ function openFilePicker() {
   fileInput.click();
 }
 
+fileInput.addEventListener('click', () => {
+  fileInput.value = '';
+});
+
 if (selectPhotoBtn) {
+  // <label for="fileInput"> opens file dialog natively; stop propagation so dropzone doesn't double-open
   selectPhotoBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    openFilePicker();
   });
 }
 
 dropzone.addEventListener('click', (e) => {
-  if (e.target === fileInput) return;
+  if (e.target === fileInput || (selectPhotoBtn && selectPhotoBtn.contains(e.target))) return;
   openFilePicker();
 });
 
@@ -413,6 +518,18 @@ meshCanvas.addEventListener('mouseleave', () => {
   syncAnimationLoop();
 });
 
+// Initialize real-time global generation counter
+initLiveCounter();
+
+// Lazy-load 3D Mesh Studio ONLY when the user clicks "Open 3D Studio"
+if (open3dStudioBtn) {
+  open3dStudioBtn.addEventListener('click', async () => {
+    if (!state.analysis || !state.points.length) return;
+    const { open3dStudio } = await import('./studio3d.js');
+    open3dStudio(state);
+  });
+}
+
 // Optional ?image= and ?mode= URL parameters for quick testing / demo loading
 const params = new URLSearchParams(window.location.search);
 const autoMode = params.get('mode');
@@ -423,6 +540,17 @@ if (autoMode === 'lightPaper') {
   state.settings.meshColor = '#44484C';
   state.settings.highlightColor = '#B6B9BC';
   state.settings.shadowColor = '#0C0D0E';
+  controlsApi.syncUI();
+  controlsApi.resetHistory();
+}
+if (params.get('dissolve') === '1') {
+  state.settings.dissolveEnabled = true;
+  state.settings.bgColor = '#030812';
+  state.settings.meshColor = '#2E8BFF';
+  state.settings.highlightColor = '#8EF6FF';
+  state.settings.shadowColor = '#0E2B5C';
+  state.settings.dissolveColor = '#5CE1FF';
+  state.settings.dissolveAmount = 42;
   controlsApi.syncUI();
   controlsApi.resetHistory();
 }

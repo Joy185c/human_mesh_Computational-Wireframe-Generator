@@ -72,13 +72,13 @@ export async function detectFaceFeatures(canvas, width, height) {
 
   const landmarker = await getFaceLandmarker();
   if (!landmarker) {
-    return { detected: false, anchors, faceMask, faceBox: null };
+    return { detected: false, anchors, faceMask, faceBox: null, landmarks3d: null };
   }
 
   try {
     const result = landmarker.detect(canvas);
     if (!result || !result.faceLandmarks || result.faceLandmarks.length === 0) {
-      return { detected: false, anchors, faceMask, faceBox: null };
+      return { detected: false, anchors, faceMask, faceBox: null, landmarks3d: null };
     }
 
     // Build an offscreen mask canvas to paint soft facial importance regions
@@ -91,8 +91,16 @@ export async function detectFaceFeatures(canvas, width, height) {
 
     const highSet = new Set(HIGH_DETAIL_INDICES);
     let primaryBox = null;
+    let primaryLandmarks = null;
 
     for (const landmarks of result.faceLandmarks) {
+      if (!primaryLandmarks) {
+        primaryLandmarks = landmarks.map((lm) => ({
+          x: lm.x * width,
+          y: lm.y * height,
+          z: lm.z || 0,
+        }));
+      }
       // Compute bounding box of face for proportional brush radius
       let minX = width, maxX = 0, minY = height, maxY = 0;
       for (const lm of landmarks) {
@@ -108,20 +116,27 @@ export async function detectFaceFeatures(canvas, width, height) {
       }
       const faceSpan = Math.max(40, Math.hypot(maxX - minX, maxY - minY));
 
-      // Paint broad face oval glow
+      // Paint soft elliptical face oval (avoids circular halo artifacts)
       const cx = (minX + maxX) * 0.5;
       const cy = (minY + maxY) * 0.5;
-      const grad = mctx.createRadialGradient(cx, cy, faceSpan * 0.1, cx, cy, faceSpan * 0.62);
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0.75)');
-      grad.addColorStop(0.65, 'rgba(200, 200, 200, 0.45)');
+      const rx = Math.max(20, (maxX - minX) * 0.62);
+      const ry = Math.max(24, (maxY - minY) * 0.62);
+
+      mctx.save();
+      mctx.translate(cx, cy);
+      mctx.scale(1, ry / rx);
+      const grad = mctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+      grad.addColorStop(0.55, 'rgba(180, 180, 180, 0.5)');
       grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       mctx.fillStyle = grad;
       mctx.beginPath();
-      mctx.arc(cx, cy, faceSpan * 0.62, 0, Math.PI * 2);
+      mctx.arc(0, 0, rx, 0, Math.PI * 2);
       mctx.fill();
+      mctx.restore();
 
-      // Paint concentrated feature importance around eyes, nose, lips
-      const featureRadius = Math.max(6, faceSpan * 0.045);
+      // Paint concentrated feature importance around eyes, nose, lips (not boundary)
+      const featureRadius = Math.max(5, faceSpan * 0.038);
       for (let i = 0; i < landmarks.length; i++) {
         const lm = landmarks[i];
         const px = lm.x * width;
@@ -149,9 +164,9 @@ export async function detectFaceFeatures(canvas, width, height) {
       faceMask[i] = maskData[i * 4] / 255;
     }
 
-    return { detected: true, anchors, faceMask, faceBox: primaryBox };
+    return { detected: true, anchors, faceMask, faceBox: primaryBox, landmarks3d: primaryLandmarks };
   } catch (err) {
     console.warn('Face detection error, falling back to image analysis:', err);
-    return { detected: false, anchors: [], faceMask, faceBox: null };
+    return { detected: false, anchors: [], faceMask, faceBox: null, landmarks3d: null };
   }
 }

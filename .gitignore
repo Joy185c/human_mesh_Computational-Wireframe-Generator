@@ -1,3 +1,6 @@
 .DS_Store
 Thumbs.db
 image copy.png
+*.db
+*.db-wal
+*.db-shm

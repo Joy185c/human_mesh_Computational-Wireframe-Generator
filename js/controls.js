@@ -11,6 +11,7 @@
  */
 
 import { COLOR_THEMES } from './renderer.js';
+import { DISSOLVE_PRESETS } from './dissolveEngine.js';
 
 const CUSTOM_PRESETS_KEY = 'humanMeshCustomPresets';
 
@@ -28,9 +29,9 @@ export function createDefaultSettings() {
     edgeSensitivity: 75,
     // Portrait regions
     faceDetail: 85,
-    hairDetail: 70,
-    clothingDetail: 55,
-    bgDetail: 35,
+    hairDetail: 75,
+    clothingDetail: 65,
+    bgDetail: 20,
     showFace: true,
     showHair: true,
     showClothing: true,
@@ -59,6 +60,24 @@ export function createDefaultSettings() {
     animType: 'depth',
     animSpeed: 1,
     viewMode: 'mesh',
+    // Mesh Dissolve
+    dissolveEnabled: false,
+    dissolvePreset: 'cyberBlue',
+    dissolveMode: 'squares',
+    dissolveDirection: 'right-to-left',
+    dissolveAmount: 38,
+    dissolveParticleSize: 2.4,
+    dissolveParticleDensity: 75,
+    dissolveScatter: 65,
+    dissolveRotation: 60,
+    dissolveTurbulence: 50,
+    dissolveGlow: 75,
+    dissolveDepth: 55,
+    dissolveSpeed: 1.0,
+    dissolveColor: '#5CE1FF',
+    dissolvePlaying: false,
+    dissolveReverse: false,
+    dissolveLoop: true,
   };
 }
 
@@ -83,6 +102,10 @@ export function initControls(settings, callbacks) {
     onSaveSnapshot,
     onZoomChange,
     onFullscreenToggle,
+    onDissolvePlayToggle,
+    onDissolveReplay,
+    onCaptureFrame,
+    onExportVideo,
   } = callbacks;
 
   // Undo / Redo History Stack
@@ -440,6 +463,117 @@ export function initControls(settings, callbacks) {
   document.getElementById('zoomFitBtn')?.addEventListener('click', () => onZoomChange('fit'));
   document.getElementById('fullscreenBtn')?.addEventListener('click', onFullscreenToggle);
 
+  // Mesh Dissolve Controls & Presets
+  const dissolveEnabledEl = document.getElementById('dissolveEnabled');
+  const dissolveControlsWrap = document.getElementById('dissolveControlsWrap');
+  const dissolveTimelineBar = document.getElementById('dissolveTimelineBar');
+  const dissolvePresetBtns = document.querySelectorAll('#dissolvePresetGrid .preset-btn');
+  const dissolveModeSel = document.getElementById('dissolveMode');
+  const dissolveDirSel = document.getElementById('dissolveDirection');
+  const dissolveColorPicker = document.getElementById('dissolveColorPicker');
+  const dissolveColorHex = document.getElementById('dissolveColorHex');
+  const dissolveTimeline = document.getElementById('dissolveTimeline');
+  const dissolveTimelineVal = document.getElementById('dissolveTimelineVal');
+
+  function syncDissolveVisibility() {
+    if (dissolveControlsWrap) dissolveControlsWrap.classList.toggle('is-disabled', !settings.dissolveEnabled);
+    if (dissolveTimelineBar) dissolveTimelineBar.classList.toggle('hidden', !settings.dissolveEnabled);
+  }
+  syncDissolveVisibility();
+
+  if (dissolveEnabledEl) {
+    dissolveEnabledEl.checked = settings.dissolveEnabled;
+    dissolveEnabledEl.addEventListener('change', () => {
+      settings.dissolveEnabled = dissolveEnabledEl.checked;
+      if (!settings.dissolveEnabled) settings.dissolvePlaying = false;
+      syncDissolveVisibility();
+      recordHistory();
+      onStyleChange();
+    });
+  }
+
+  dissolvePresetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.dpreset;
+      const dp = DISSOLVE_PRESETS[key];
+      if (!dp) return;
+      settings.dissolvePreset = key;
+      settings.renderMode = 'dark';
+      settings.bgColor = dp.bg;
+      settings.meshColor = dp.mesh;
+      settings.highlightColor = dp.highlight;
+      settings.shadowColor = dp.shadow;
+      settings.dissolveColor = dp.particle;
+      settings.dissolveGlow = dp.glow;
+      settings.glowIntensity = Math.round(dp.glow * 0.45);
+      syncUI();
+      recordHistory();
+      onStyleChange();
+    });
+  });
+
+  if (dissolveModeSel) {
+    dissolveModeSel.addEventListener('change', () => {
+      settings.dissolveMode = dissolveModeSel.value;
+      recordHistory();
+      onStyleChange();
+    });
+  }
+  if (dissolveDirSel) {
+    dissolveDirSel.addEventListener('change', () => {
+      settings.dissolveDirection = dissolveDirSel.value;
+      recordHistory();
+      onStyleChange();
+    });
+  }
+
+  if (dissolveColorPicker && dissolveColorHex) {
+    dissolveColorPicker.addEventListener('input', () => {
+      settings.dissolveColor = dissolveColorPicker.value;
+      dissolveColorHex.textContent = dissolveColorPicker.value.toUpperCase();
+      onStyleChange();
+      scheduleStyleHistory();
+    });
+  }
+
+  bindRange('dissolveAmount', 'dissolveAmountVal', 'dissolveAmount', (v) => `${Math.round(v)}%`, false);
+  bindRange('dissolveParticleSize', 'dissolveParticleSizeVal', 'dissolveParticleSize', (v) => `${v.toFixed(1)} px`, false);
+  bindRange('dissolveParticleDensity', 'dissolveParticleDensityVal', 'dissolveParticleDensity', (v) => `${Math.round(v)}%`, false);
+  bindRange('dissolveScatter', 'dissolveScatterVal', 'dissolveScatter', (v) => `${Math.round(v)}%`, false);
+  bindRange('dissolveRotation', 'dissolveRotationVal', 'dissolveRotation', (v) => `${Math.round(v)}%`, false);
+  bindRange('dissolveTurbulence', 'dissolveTurbulenceVal', 'dissolveTurbulence', (v) => `${Math.round(v)}%`, false);
+  bindRange('dissolveGlow', 'dissolveGlowVal', 'dissolveGlow', (v) => `${Math.round(v)}%`, false);
+  bindRange('dissolveDepth', 'dissolveDepthVal', 'dissolveDepth', (v) => `${Math.round(v)}%`, false);
+  bindRange('dissolveSpeed', 'dissolveSpeedVal', 'dissolveSpeed', (v) => `${v.toFixed(2).replace(/\.00$/, '.0')}x`, false);
+
+  // Sync dissolveAmount <-> dissolveTimeline scrubber
+  const dissolveAmountEl = document.getElementById('dissolveAmount');
+  if (dissolveAmountEl && dissolveTimeline && dissolveTimelineVal) {
+    dissolveAmountEl.addEventListener('input', () => {
+      dissolveTimeline.value = settings.dissolveAmount;
+      dissolveTimelineVal.textContent = `${Math.round(settings.dissolveAmount)}%`;
+    });
+    dissolveTimeline.addEventListener('input', () => {
+      const v = parseFloat(dissolveTimeline.value);
+      settings.dissolveAmount = v;
+      dissolveAmountEl.value = v;
+      document.getElementById('dissolveAmountVal').textContent = `${Math.round(v)}%`;
+      dissolveTimelineVal.textContent = `${Math.round(v)}%`;
+      onStyleChange();
+    });
+  }
+
+  bindCheck('dissolveReverse', 'dissolveReverse');
+  bindCheck('dissolveLoop', 'dissolveLoop');
+  document.getElementById('dissolvePlayBtn')?.addEventListener('click', onDissolvePlayToggle);
+  document.getElementById('dissolveReplayBtn')?.addEventListener('click', onDissolveReplay);
+  document.getElementById('captureFrameBtn')?.addEventListener('click', onCaptureFrame);
+  document.getElementById('exportVideoBtn')?.addEventListener('click', () => {
+    const maxDim = parseInt(document.getElementById('videoResSelect')?.value || '1080', 10);
+    const durationSec = parseInt(document.getElementById('videoDurSelect')?.value || '5', 10);
+    onExportVideo({ maxDim, durationSec });
+  });
+
   // Mobile collapsible panels
   document.querySelectorAll('.mobile-collapse-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -515,6 +649,34 @@ export function initControls(settings, callbacks) {
     if (playAnimBtn) playAnimBtn.textContent = settings.animPlaying ? 'Pause' : 'Play';
     if (animTypeSelect) animTypeSelect.value = settings.animType;
     if (animSpeedInput) animSpeedInput.value = settings.animSpeed;
+
+    // Sync Dissolve UI
+    if (dissolveEnabledEl) dissolveEnabledEl.checked = settings.dissolveEnabled;
+    syncDissolveVisibility();
+    if (dissolveModeSel) dissolveModeSel.value = settings.dissolveMode;
+    if (dissolveDirSel) dissolveDirSel.value = settings.dissolveDirection;
+    if (dissolveColorPicker) dissolveColorPicker.value = settings.dissolveColor;
+    if (dissolveColorHex) dissolveColorHex.textContent = settings.dissolveColor.toUpperCase();
+    dissolvePresetBtns.forEach((b) => b.classList.toggle('active', b.dataset.dpreset === settings.dissolvePreset));
+
+    setVal('dissolveAmount', 'dissolveAmountVal', settings.dissolveAmount, (v) => `${Math.round(v)}%`);
+    setVal('dissolveParticleSize', 'dissolveParticleSizeVal', settings.dissolveParticleSize, (v) => `${v.toFixed(1)} px`);
+    setVal('dissolveParticleDensity', 'dissolveParticleDensityVal', settings.dissolveParticleDensity, (v) => `${Math.round(v)}%`);
+    setVal('dissolveScatter', 'dissolveScatterVal', settings.dissolveScatter, (v) => `${Math.round(v)}%`);
+    setVal('dissolveRotation', 'dissolveRotationVal', settings.dissolveRotation, (v) => `${Math.round(v)}%`);
+    setVal('dissolveTurbulence', 'dissolveTurbulenceVal', settings.dissolveTurbulence, (v) => `${Math.round(v)}%`);
+    setVal('dissolveGlow', 'dissolveGlowVal', settings.dissolveGlow, (v) => `${Math.round(v)}%`);
+    setVal('dissolveDepth', 'dissolveDepthVal', settings.dissolveDepth, (v) => `${Math.round(v)}%`);
+    setVal('dissolveSpeed', 'dissolveSpeedVal', settings.dissolveSpeed, (v) => `${v.toFixed(2).replace(/\.00$/, '.0')}x`);
+
+    if (dissolveTimeline) dissolveTimeline.value = settings.dissolveAmount;
+    if (dissolveTimelineVal) dissolveTimelineVal.textContent = `${Math.round(settings.dissolveAmount)}%`;
+    const dPlayBtn = document.getElementById('dissolvePlayBtn');
+    if (dPlayBtn) dPlayBtn.textContent = settings.dissolvePlaying ? 'Pause' : 'Play';
+    const dRev = document.getElementById('dissolveReverse');
+    if (dRev) dRev.checked = settings.dissolveReverse;
+    const dLoop = document.getElementById('dissolveLoop');
+    if (dLoop) dLoop.checked = settings.dissolveLoop;
   }
 
   return {

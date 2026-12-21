@@ -9,6 +9,8 @@
  * - Optional animations (Subtle Depth, Mesh Reveal, Progressive Draw, Pulse)
  */
 
+import { getDissolveThreshold, renderDissolveParticles } from './dissolveEngine.js';
+
 export const COLOR_THEMES = {
   copper: {
     name: 'Copper Noir',
@@ -269,6 +271,12 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     ctx.shadowBlur = glow * 14;
   }
 
+  // Dissolve state (when enabled, intact mesh clips smoothly at the dissolve frontier)
+  const dissolveOn = !!settings.dissolveEnabled;
+  const rawDissolve = dissolveOn ? Math.max(0, Math.min(1, (settings.dissolveAmount ?? 0) / 100)) : 0;
+  const dissolveProgress = dissolveOn && settings.dissolveMode === 'reverse' ? 1 - rawDissolve : rawDissolve;
+  const dissolveDir = settings.dissolveDirection || 'right-to-left';
+
   // 4. Solid Polygon / Hybrid Mesh / Light Paper subtle 3D shading
   const drawPolygons =
     renderStyle === 'solidPolygon' ||
@@ -285,6 +293,12 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
       const i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
       const p0 = points[i0], p1 = points[i1], p2 = points[i2];
       if (!regionVisible[p0.region] && !regionVisible[p1.region] && !regionVisible[p2.region]) continue;
+
+      if (dissolveProgress > 0.005) {
+        const cxTri = (px[i0] + px[i1] + px[i2]) / 3;
+        const cyTri = (py[i0] + py[i1] + py[i2]) / 3;
+        if (dissolveProgress > getDissolveThreshold(cxTri, cyTri, w, h, dissolveDir, t)) continue;
+      }
 
       if (revealFrac < 1.0) {
         const cyTri = (py[i0] + py[i1] + py[i2]) / 3;
@@ -353,17 +367,25 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
       if (e.len > maxEdgeLen) continue;
       if (!regionVisible[e.region]) continue;
 
+      if (dissolveProgress > 0.005) {
+        const mx = (px[e.a] + px[e.b]) * 0.5;
+        const my = (py[e.a] + py[e.b]) * 0.5;
+        if (dissolveProgress > getDissolveThreshold(mx, my, w, h, dissolveDir, i)) continue;
+      }
+
       if (revealFrac < 1.0) {
         const my = (py[e.a] + py[e.b]) * 0.5;
         if (my > h * revealFrac) continue;
       }
 
       let tone;
+      const isBgEdge = e.region === 'background';
       if (isLightPaper) {
-        const bgAtten = 0.62 + 0.38 * Math.min(1, e.face * 1.35);
+        const bgAtten = isBgEdge ? 0.45 : 0.72 + 0.28 * Math.min(1, e.face * 1.35);
         tone = Math.max(0, Math.min(1, (1 - e.lum) * bgAtten + e.face * 0.1));
       } else {
-        tone = Math.max(0, Math.min(1, e.lum * 0.92 + e.face * 0.08));
+        const bgAtten = isBgEdge ? 0.52 : 1.0;
+        tone = Math.max(0, Math.min(1, (e.lum * 0.92 + e.face * 0.08) * bgAtten));
       }
       tone = applyLightingAndContrast(tone, e.nx || 0, e.ny || 0, e.z || 0.5, (px[e.a] + px[e.b]) * 0.5, (py[e.a] + py[e.b]) * 0.5);
       const bIdx = Math.min(BUCKETS - 1, Math.floor(tone * BUCKETS));
@@ -432,6 +454,7 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
     for (let i = 0; i < n; i++) {
       const p = points[i];
       if (!regionVisible[p.region]) continue;
+      if (dissolveProgress > 0.005 && dissolveProgress > getDissolveThreshold(px[i], py[i], w, h, dissolveDir, i)) continue;
       if (revealFrac < 1.0 && py[i] > h * revealFrac) continue;
       if (!isCloud && (isLightPaper ? p.lum > 0.32 : p.lum < 0.52)) continue;
       const r = isCloud ? baseR * (0.45 + (isLightPaper ? 1 - p.lum : p.lum) * 0.95) : baseR;
@@ -439,6 +462,11 @@ export function renderMeshArtwork(ctx, state, scale = 1) {
       ctx.arc(px[i], py[i], r, 0, Math.PI * 2);
     }
     ctx.fill();
+  }
+
+  // 8. Digital Dissolve particle / shatter / fragment layer
+  if (dissolveOn && dissolveProgress > 0.005) {
+    renderDissolveParticles(ctx, state, px, py);
   }
 
   ctx.restore();

@@ -28,37 +28,54 @@ export function generateAdaptivePoints(analysis, faceData, params) {
   const { detected, anchors, faceMask, faceBox } = faceData;
   const targetCount = params.pointDensity;
   const faceWeight = (params.faceDetail / 100) * (detected ? 1.0 : 0.7);
-  const hairWeight = (params.hairDetail ?? 70) / 100;
-  const clothingWeight = (params.clothingDetail ?? 55) / 100;
-  const bgWeight = (params.bgDetail ?? 35) / 100;
+  const hairWeight = (params.hairDetail ?? 75) / 100;
+  const clothingWeight = (params.clothingDetail ?? 65) / 100;
+  const bgWeight = (params.bgDetail ?? 20) / 100;
   const edgeWeight = params.edgeSensitivity / 100;
   const isLightPaper = params.renderMode === 'lightPaper';
 
-  // Estimate portrait bounds for hair & clothing regions (fallback to center portrait if no faceBox)
+  // Estimate portrait bounds for hair, neck, shoulders & clothing regions
   const box = faceBox || {
     minX: width * 0.28,
     maxX: width * 0.72,
     minY: height * 0.18,
-    maxY: height * 0.62,
+    maxY: height * 0.58,
     cx: width * 0.5,
-    cy: height * 0.4,
+    cy: height * 0.38,
   };
   const faceW = Math.max(40, box.maxX - box.minX);
   const faceH = Math.max(40, box.maxY - box.minY);
 
-  // Helper to classify pixel into portrait region: 'face' | 'hair' | 'clothing' | 'background'
-  function classifyRegion(x, y, faceVal) {
-    if (faceVal > 0.36) return 'face';
+  // Smooth region classification + continuous blending weights (prevents boundary ring/halo)
+  function getRegionInfo(x, y, faceVal) {
     const dx = Math.abs(x - box.cx);
-    // Hair / head crown / hijab halo around and above face
-    if (y >= box.minY - faceH * 0.55 && y <= box.maxY + faceH * 0.2 && dx <= faceW * 0.95) {
-      return 'hair';
+    // Smooth torso/shoulders cone widening below the chin
+    const belowChin = Math.max(0, (y - box.maxY) / Math.max(1, height - box.maxY));
+    const torsoHalfW = faceW * (0.72 + belowChin * 1.85);
+
+    let region = 'background';
+    let blendScale = 0.015 + bgWeight * 0.45;
+
+    if (faceVal > 0.42) {
+      region = 'face';
+      // Smoothly transition from inner face to outer boundary
+      blendScale = 0.28 + faceWeight * (0.55 + faceVal * 0.45);
+    } else if (y >= box.minY - faceH * 0.72 && y <= box.maxY + faceH * 0.28 && dx <= faceW * 1.2) {
+      region = 'hair';
+      blendScale = 0.18 + hairWeight * 0.78;
+    } else if (y > box.maxY - faceH * 0.05 && dx <= torsoHalfW) {
+      region = 'clothing';
+      blendScale = 0.14 + clothingWeight * 0.78;
     }
-    // Neck, shoulders & clothing below chin
-    if (y > box.maxY + faceH * 0.05 && dx <= faceW * 1.65) {
-      return 'clothing';
+
+    // Blend faceVal smoothly so there's no hard jump at faceVal = 0.42
+    if (faceVal > 0.05 && region !== 'face') {
+      const fBlend = Math.min(1, faceVal / 0.42);
+      const faceScale = 0.28 + faceWeight * 0.7;
+      blendScale = blendScale * (1 - fBlend) + faceScale * fBlend;
     }
-    return 'background';
+
+    return { region, regionScale: blendScale };
   }
 
   // Build combined importance map [0..1] and cumulative distribution (CDF)
@@ -74,32 +91,22 @@ export function generateAdaptivePoints(analysis, faceData, params) {
       const lum = luminance[i];
       const edge = edges[i];
       const face = detected ? faceMask[i] : 0;
-      const region = classifyRegion(x, y, face);
+      const { region, regionScale } = getRegionInfo(x, y, face);
 
-      const regionScale =
-        region === 'face'
-          ? 0.25 + faceWeight * 0.95
-          : region === 'hair'
-          ? 0.15 + hairWeight * 0.85
-          : region === 'clothing'
-          ? 0.1 + clothingWeight * 0.85
-          : 0.04 + bgWeight * 0.75;
-
+      const isBg = region === 'background';
       let imp;
       if (isLightPaper) {
-        const lpFocus = detected ? 0.16 + 0.84 * Math.min(1, face * 1.45) : 1.0;
         const darkness = 1 - lum;
         const darkCurve = Math.pow(darkness, 1.32);
-        const darkTerm = darkCurve * 0.8 * lpFocus;
-        const edgeTerm = edge * edgeWeight * (0.38 + darkness * 0.52) * (0.3 + 0.7 * lpFocus);
-        const faceTerm = face * faceWeight * (0.25 + darkness * 0.75) * 0.9;
-        imp = Math.min(1, (0.014 + darkTerm + edgeTerm + faceTerm) * regionScale);
+        const darkTerm = darkCurve * (isBg ? 0.35 : 0.78);
+        const edgeTerm = edge * edgeWeight * (0.35 + darkness * 0.55) * (isBg ? 0.35 : 1.0);
+        const faceTerm = face * faceWeight * (0.22 + darkness * 0.75) * 0.75;
+        imp = Math.min(1, (0.012 + darkTerm + edgeTerm + faceTerm) * regionScale);
       } else {
-        const subjectFocus = detected ? 0.1 + 0.9 * Math.min(1, face * 1.5) : 1.0;
-        const lumCurve = Math.pow(lum, 1.45);
-        const lumTerm = lumCurve * 0.82 * subjectFocus;
-        const edgeTerm = edge * edgeWeight * (0.2 + lum * 0.65) * (0.25 + 0.75 * subjectFocus);
-        const faceTerm = face * faceWeight * Math.pow(lum, 1.1) * 0.85;
+        const lumCurve = Math.pow(lum, 1.38);
+        const lumTerm = lumCurve * (isBg ? 0.28 : 0.8);
+        const edgeTerm = edge * edgeWeight * (0.22 + lum * 0.68) * (isBg ? 0.32 : 1.0);
+        const faceTerm = face * faceWeight * Math.pow(lum, 1.05) * 0.75;
         imp = Math.min(1, (0.008 + lumTerm + edgeTerm + faceTerm) * regionScale);
       }
 
@@ -166,9 +173,10 @@ export function generateAdaptivePoints(analysis, faceData, params) {
 
     const faceVal = detected ? faceMask[idx] : 0;
     const lumVal = luminance[idx];
-    const region = classifyRegion(ix, iy, faceVal);
-    // Estimate 3D depth z [0..1] from facial prominence + luminance
-    const z = Math.min(1, Math.max(0, faceVal * 0.55 + lumVal * 0.45));
+    const { region } = getRegionInfo(ix, iy, faceVal);
+    // Estimate 3D depth z [0..1] from facial/subject prominence + luminance
+    const regionDepth = region === 'face' ? 0.45 : region === 'hair' || region === 'clothing' ? 0.25 : 0.0;
+    const z = Math.min(1, Math.max(0, regionDepth + faceVal * 0.25 + lumVal * 0.35));
 
     const pt = {
       x,
